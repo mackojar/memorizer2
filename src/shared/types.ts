@@ -1,11 +1,11 @@
-export const WORD_STATUSES = ["well-known", "needs-practice", "unknown"] as const;
+export const LEARNING_STATUSES = [0, 1, 2, 3, 4, 5] as const;
 
-export type WordStatus = (typeof WORD_STATUSES)[number];
+export type LearningStatus = (typeof LEARNING_STATUSES)[number];
 
 export interface VocabularyWord {
   first: string;
   second: string;
-  status: WordStatus;
+  status: LearningStatus;
 }
 
 export interface VocabularySet {

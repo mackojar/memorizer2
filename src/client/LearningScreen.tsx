@@ -1,23 +1,37 @@
-import { useState } from "react";
-import type { VocabularySet, WordStatus } from "../shared/types";
-import { getWordStatus, type StudyQueueItem } from "../shared/study";
+import { useEffect, useState } from "react";
+import type { LearningStatus, VocabularySet } from "../shared/types";
+import { getNextLearningStatus, type StudyQueueItem } from "../shared/study";
 import { ThemeToggle } from "./ThemeToggle";
 
 export interface ProgressUpdate {
   wordIndex: number;
-  status: WordStatus;
+  status: LearningStatus;
 }
 
 interface WordAssessment {
   firstKnown: boolean | null;
   secondKnown: boolean | null;
+  status: LearningStatus | null;
+  saved: boolean;
+  advanceAfterSave: boolean;
+}
+
+function createWordAssessments(count: number): WordAssessment[] {
+  return Array.from({ length: count }, () => ({
+    firstKnown: null,
+    secondKnown: null,
+    status: null,
+    saved: false,
+    advanceAfterSave: false,
+  }));
 }
 
 interface LearningScreenProps {
   set: VocabularySet;
   direction: 0 | 1;
   queue: StudyQueueItem<VocabularySet["words"][number]>[];
-  onFinish: (updates: ProgressUpdate[]) => Promise<void>;
+  onWordRated: (update: ProgressUpdate) => Promise<void>;
+  onFinish: () => void;
   isDarkTheme: boolean;
   onToggleTheme: () => void;
 }
@@ -26,78 +40,149 @@ export function LearningScreen({
   set,
   direction,
   queue,
+  onWordRated,
   onFinish,
   isDarkTheme,
   onToggleTheme,
 }: LearningScreenProps) {
+  const [studyQueue, setStudyQueue] = useState(queue);
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [round, setRound] = useState(1);
+  const [isGroupComplete, setIsGroupComplete] = useState(false);
   const [assessments, setAssessments] = useState<WordAssessment[]>(() =>
-    queue.map(() => ({ firstKnown: null, secondKnown: null })),
+    createWordAssessments(queue.length),
   );
-  const [isFinishing, setIsFinishing] = useState(false);
+  const [savingIndex, setSavingIndex] = useState<number | null>(null);
   const [error, setError] = useState("");
 
-  const currentItem = queue[currentIndex];
+  const currentItem = studyQueue[currentIndex];
   const currentAssessment = assessments[currentIndex];
   const secondDirection = direction === 0 ? 1 : 0;
   const firstWord = direction === 0 ? currentItem.word.first : currentItem.word.second;
   const secondWord = direction === 0 ? currentItem.word.second : currentItem.word.first;
 
-  function answerFirst(known: boolean) {
+  useEffect(() => {
+    const scores = assessments.flatMap((assessment) =>
+      assessment.status === null ? [] : [assessment.status],
+    );
+    if (
+      scores.length !== studyQueue.length ||
+      assessments.some((assessment) => !assessment.saved)
+    ) {
+      return;
+    }
+
+    if (scores.every((status) => status === 5)) {
+      setIsGroupComplete(true);
+      return;
+    }
+
+    setStudyQueue((currentQueue) =>
+      currentQueue.map((item, index) => ({
+        ...item,
+        word: { ...item.word, status: scores[index] },
+      })),
+    );
+    setAssessments(createWordAssessments(studyQueue.length));
+    setCurrentIndex(0);
+    setRound((currentRound) => currentRound + 1);
+  }, [assessments, studyQueue.length]);
+
+  function setAssessment(index: number, update: Partial<WordAssessment>) {
     setAssessments((previous) =>
-      previous.map((assessment, index) =>
-        index === currentIndex && assessment.firstKnown === null
-          ? { ...assessment, firstKnown: known }
-          : assessment,
+      previous.map((assessment, queueIndex) =>
+        queueIndex === index ? { ...assessment, ...update } : assessment,
       ),
     );
+  }
+
+  async function saveRating(
+    queueIndex: number,
+    status: LearningStatus,
+    advanceAfterSave: boolean,
+  ) {
+    setError("");
+    setSavingIndex(queueIndex);
+    try {
+      await onWordRated({ wordIndex: studyQueue[queueIndex].index, status });
+      setAssessment(queueIndex, { saved: true });
+      if (
+        advanceAfterSave &&
+        currentIndex === queueIndex &&
+        queueIndex < studyQueue.length - 1
+      ) {
+        setCurrentIndex(queueIndex + 1);
+      }
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Could not save your progress.");
+    } finally {
+      setSavingIndex(null);
+    }
+  }
+
+  function answerFirst(known: boolean) {
+    if (known) {
+      setAssessment(currentIndex, { firstKnown: true });
+      return;
+    }
+
+    const status = getNextLearningStatus(currentItem.word.status, false);
+    setAssessment(currentIndex, {
+      firstKnown: false,
+      status,
+      saved: false,
+      advanceAfterSave: false,
+    });
+    void saveRating(currentIndex, status, false);
   }
 
   function answerSecond(known: boolean) {
-    setAssessments((previous) =>
-      previous.map((assessment, index) =>
-        index === currentIndex && assessment.secondKnown === null
-          ? { ...assessment, secondKnown: known }
-          : assessment,
-      ),
-    );
-    if (currentIndex < queue.length - 1) {
-      setCurrentIndex((index) => index + 1);
-    }
+    const status = getNextLearningStatus(currentItem.word.status, known);
+    setAssessment(currentIndex, {
+      secondKnown: known,
+      status,
+      saved: false,
+      advanceAfterSave: true,
+    });
+    void saveRating(currentIndex, status, true);
   }
 
-  async function finish() {
-    setError("");
-    setIsFinishing(true);
-    const updates = queue.flatMap(({ index }, queueIndex) => {
-      const assessment = assessments[queueIndex];
-      if (assessment.firstKnown === null || assessment.secondKnown === null) return [];
-      return [{
-        wordIndex: index,
-        status: getWordStatus(assessment.firstKnown, assessment.secondKnown),
-      }];
-    });
+  function retrySave(queueIndex: number) {
+    const assessment = assessments[queueIndex];
+    if (assessment.status === null || assessment.saved) return;
+    void saveRating(queueIndex, assessment.status, assessment.advanceAfterSave);
+  }
 
-    try {
-      await onFinish(updates);
-    } catch (finishError) {
-      setError(finishError instanceof Error ? finishError.message : "Could not save your progress.");
-    } finally {
-      setIsFinishing(false);
+  function finish() {
+    if (savingIndex !== null) return;
+    const unsavedIndex = assessments.findIndex(
+      (assessment) => assessment.status !== null && !assessment.saved,
+    );
+    if (unsavedIndex !== -1) {
+      setCurrentIndex(unsavedIndex);
+      setError("Save the pending word rating before finishing.");
+      return;
     }
+    onFinish();
   }
 
   return (
     <main className="study-screen">
       <header className="study-topbar">
         <p className="study-progress" aria-live="polite">
+          Round {round} <span>·</span>{" "}
           {String(currentIndex + 1).padStart(2, "0")} <span>/</span>{" "}
-          {String(queue.length).padStart(2, "0")}
+          {String(studyQueue.length).padStart(2, "0")}
         </p>
         <div className="study-topbar-actions">
           <ThemeToggle isDark={isDarkTheme} onToggle={onToggleTheme} />
-          <button className="finish-button" type="button" onClick={() => void finish()} disabled={isFinishing}>
-            {isFinishing ? "Saving…" : "Finish"}
+          <button
+            className="finish-button"
+            type="button"
+            onClick={finish}
+            disabled={savingIndex !== null}
+          >
+            Finish
           </button>
         </div>
       </header>
@@ -115,18 +200,42 @@ export function LearningScreen({
         </div>
 
         <div className="study-assessment">
-          {currentAssessment.firstKnown === null ? (
+          {currentAssessment.status !== null ? (
+            <>
+              {isGroupComplete && (
+                <p className="round-complete" role="status">
+                  All selected words are well known.
+                </p>
+              )}
+              <p className="assessment-complete" role="status">
+                {currentAssessment.secondKnown === true
+                  ? "You knew it"
+                  : "Did not know"}
+              </p>
+              {savingIndex === currentIndex ? (
+                <p className="saving-progress">Saving progress…</p>
+              ) : (
+                !currentAssessment.saved && (
+                  <button
+                    className="retry-save-button"
+                    type="button"
+                    onClick={() => retrySave(currentIndex)}
+                  >
+                    Retry saving
+                  </button>
+                )
+              )}
+            </>
+          ) : currentAssessment.firstKnown === null ? (
             <>
               <h2>Do you know this word?</h2>
-              <AssessmentButtons value={null} onSelect={answerFirst} />
-            </>
-          ) : currentAssessment.secondKnown === null ? (
-            <>
-              <h2>Did you know the meaning?</h2>
-              <AssessmentButtons value={null} onSelect={answerSecond} />
+              <AssessmentButtons value={null} disabled={savingIndex !== null} onSelect={answerFirst} />
             </>
           ) : (
-            <p className="assessment-complete" role="status">Answer recorded</p>
+            <>
+              <h2>Did you know the meaning?</h2>
+              <AssessmentButtons value={null} disabled={savingIndex !== null} onSelect={answerSecond} />
+            </>
           )}
         </div>
 
@@ -137,7 +246,7 @@ export function LearningScreen({
             className="navigation-button previous-button"
             type="button"
             onClick={() => setCurrentIndex((index) => index - 1)}
-            disabled={currentIndex === 0 || isFinishing}
+            disabled={currentIndex === 0}
           >
             <span aria-hidden="true">←</span> Previous
           </button>
@@ -145,7 +254,7 @@ export function LearningScreen({
             className="navigation-button next-button"
             type="button"
             onClick={() => setCurrentIndex((index) => index + 1)}
-            disabled={currentIndex === queue.length - 1 || isFinishing}
+            disabled={currentIndex === studyQueue.length - 1}
           >
             Next <span aria-hidden="true">→</span>
           </button>
@@ -157,17 +266,18 @@ export function LearningScreen({
 
 interface AssessmentButtonsProps {
   value: boolean | null;
+  disabled: boolean;
   onSelect: (known: boolean) => void;
 }
 
-function AssessmentButtons({ value, onSelect }: AssessmentButtonsProps) {
+function AssessmentButtons({ value, disabled, onSelect }: AssessmentButtonsProps) {
   return (
     <div className="assessment-buttons">
       <button
         className={`answer-button know-button${value === true ? " chosen" : ""}`}
         type="button"
         aria-pressed={value === true}
-        disabled={value !== null}
+        disabled={disabled || value !== null}
         onClick={() => onSelect(true)}
       >
         I know it
@@ -176,7 +286,7 @@ function AssessmentButtons({ value, onSelect }: AssessmentButtonsProps) {
         className={`answer-button unsure-button${value === false ? " chosen" : ""}`}
         type="button"
         aria-pressed={value === false}
-        disabled={value !== null}
+        disabled={disabled || value !== null}
         onClick={() => onSelect(false)}
       >
         I don’t know

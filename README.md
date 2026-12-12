@@ -22,15 +22,17 @@ Open the Vite URL shown in the second terminal. The development server proxies A
 
 ## Import a vocabulary set
 
-Upload a UTF-8 CSV without a header row. Each row must have exactly two non-empty columns; quoted CSV fields are supported. Enter the set name and the language for each column. New words start with the `unknown` progress status.
+Upload a UTF-8 CSV without a header row. Each row must have exactly two non-empty columns; quoted CSV fields are supported. Enter the set name and the language for each column. New words start at progress score `0` (not known).
 
 Sets are stored as individual JSON files in `data/sets` by default. Set `DATA_DIR` to use another directory.
 
 ## Learning
 
-Select a saved set, choose which language to see first, and start a session. Each session randomly selects up to ten words that are not already `well-known`. Rate whether you know the prompt before its translation is shown, then rate it again after the reveal; confirming the second rating advances to the next word. Previous and next navigation can also be used to move freely through the session. A word becomes `well-known` only when both answers are positive; otherwise it becomes `needs-practice`. Incomplete answers leave the word's previous progress unchanged. Progress is saved when you finish the session. Set cards show counts of words known well and words to learn.
+Select a saved set, choose which language to see first, and start a session. Each session randomly selects up to ten words with a weighted draw: lower learning scores are more likely to appear, and words at score 5 are excluded. The selected words repeat in the same order for another round until all of them reach score 5. Rate whether you know the prompt before its translation is shown, then rate it again after the reveal. If you did not know the prompt, its translation appears with a “Did not know” result. Each completed rating is saved immediately.
 
-The app follows the operating system's light/dark appearance by default. Use the theme switch to override it.
+Word status is a score from 0 to 5: 0 means not yet learned, 1–4 track increasing familiarity, and 5 means well known. Knowing a word from score 0 raises it to 5; not knowing it raises it to 1. For other scores, a correct answer increases the score and an incorrect one decreases it, with a minimum of 1. Set cards show counts of words at score 5 and words still to learn. You can also reset all scores in a set or remove a set.
+
+The language fields suggest ten widely spoken languages plus Polish and also allow custom language names. The app follows the operating system's light/dark appearance by default. Use the theme switch to override it.
 
 ## Build and run
 

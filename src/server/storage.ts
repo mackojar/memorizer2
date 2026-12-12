@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
+  LearningStatus,
   VocabularySet,
   VocabularySetSummary,
   VocabularyWord,
-  WordStatus,
 } from "../shared/types.js";
-import { getVocabularyStats } from "../shared/study.js";
+import { getVocabularyStats, normalizeLearningStatus } from "../shared/study.js";
 
 const setsDirectory = path.resolve(process.env.DATA_DIR ?? "data/sets");
 
@@ -17,25 +17,19 @@ export async function listVocabularySets(): Promise<VocabularySetSummary[]> {
   const sets = await Promise.all(
     files
       .filter((file) => file.endsWith(".json"))
-      .map(async (file) => {
-        const content = await readFile(path.join(setsDirectory, file), "utf8");
-        const set = JSON.parse(content) as VocabularySet;
-        return summarizeSet(set);
-      }),
+      .map((file) => readVocabularySet(path.join(setsDirectory, file))),
   );
 
-  return sets.sort((first, second) => second.createdAt.localeCompare(first.createdAt));
+  return sets
+    .map(summarizeSet)
+    .sort((first, second) => second.createdAt.localeCompare(first.createdAt));
 }
 
 export async function getVocabularySet(id: string): Promise<VocabularySet | null> {
-  if (!/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(id)) {
-    return null;
-  }
-
-  const filePath = path.join(setsDirectory, `${id}.json`);
+  const filePath = getSetFilePath(id);
+  if (!filePath) return null;
   try {
-    const content = await readFile(filePath, "utf8");
-    return JSON.parse(content) as VocabularySet;
+    return await readVocabularySet(filePath);
   } catch (error) {
     if (isFileNotFound(error)) {
       return null;
@@ -53,7 +47,7 @@ export async function createVocabularySet(input: {
   const words: VocabularyWord[] = input.words.map(([first, second]) => ({
     first,
     second,
-    status: "unknown",
+    status: 0,
   }));
   const set: VocabularySet = {
     id: randomUUID(),
@@ -73,24 +67,40 @@ export async function createVocabularySet(input: {
 
 export async function updateVocabularyProgress(
   id: string,
-  updates: Array<{ wordIndex: number; status: WordStatus }>,
+  updates: Array<{ wordIndex: number; status: LearningStatus }>,
 ): Promise<VocabularySet | null> {
   const set = await getVocabularySet(id);
   if (!set) return null;
 
   for (const { wordIndex, status } of updates) {
-    if (wordIndex >= set.words.length) {
+    if (wordIndex < 0 || wordIndex >= set.words.length) {
       throw new RangeError(`Word index ${wordIndex} is outside this vocabulary set.`);
     }
     set.words[wordIndex].status = status;
   }
 
-  await writeFile(
-    path.join(setsDirectory, `${set.id}.json`),
-    `${JSON.stringify(set, null, 2)}\n`,
-    "utf8",
-  );
+  await writeVocabularySet(set);
   return set;
+}
+
+export async function resetVocabularyProgress(id: string): Promise<VocabularySet | null> {
+  const set = await getVocabularySet(id);
+  if (!set) return null;
+  for (const word of set.words) word.status = 0;
+  await writeVocabularySet(set);
+  return set;
+}
+
+export async function deleteVocabularySet(id: string): Promise<boolean> {
+  const filePath = getSetFilePath(id);
+  if (!filePath) return false;
+  try {
+    await unlink(filePath);
+    return true;
+  } catch (error) {
+    if (isFileNotFound(error)) return false;
+    throw error;
+  }
 }
 
 function summarizeSet(set: VocabularySet): VocabularySetSummary {
@@ -103,6 +113,37 @@ function summarizeSet(set: VocabularySet): VocabularySetSummary {
     ...stats,
     createdAt: set.createdAt,
   };
+}
+
+async function readVocabularySet(filePath: string): Promise<VocabularySet> {
+  const content = await readFile(filePath, "utf8");
+  const storedSet = JSON.parse(content) as Omit<VocabularySet, "words"> & {
+    words: Array<Omit<VocabularyWord, "status"> & { status: unknown }>;
+  };
+  let needsMigration = false;
+  const words = storedSet.words.map((word) => {
+    const status = normalizeLearningStatus(word.status);
+    if (status !== word.status) needsMigration = true;
+    return { ...word, status };
+  });
+  const set: VocabularySet = { ...storedSet, words };
+  if (needsMigration) await writeVocabularySet(set);
+  return set;
+}
+
+async function writeVocabularySet(set: VocabularySet): Promise<void> {
+  await writeFile(
+    path.join(setsDirectory, `${set.id}.json`),
+    `${JSON.stringify(set, null, 2)}\n`,
+    "utf8",
+  );
+}
+
+function getSetFilePath(id: string): string | null {
+  if (!/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(id)) {
+    return null;
+  }
+  return path.join(setsDirectory, `${id}.json`);
 }
 
 function isFileNotFound(error: unknown): error is NodeJS.ErrnoException {

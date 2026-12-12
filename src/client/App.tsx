@@ -1,7 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { VocabularySet, VocabularySetSummary } from "../shared/types";
-import { createStudyQueue, getVocabularyStats, type StudyQueueItem } from "../shared/study";
+import {
+  createStudyQueue,
+  getVocabularyStats,
+  getWordSelectionWeight,
+  type StudyQueueItem,
+} from "../shared/study";
 import { LearningScreen, type ProgressUpdate } from "./LearningScreen";
+import { LanguageCombobox } from "./LanguageCombobox";
 import { ThemeToggle } from "./ThemeToggle";
 
 interface ActiveStudySession {
@@ -28,6 +34,7 @@ export function App() {
   const [studySession, setStudySession] = useState<ActiveStudySession | null>(null);
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [isSetActionPending, setIsSetActionPending] = useState(false);
   const isDarkTheme = themeMode === "dark" || (themeMode === "system" && systemPrefersDark);
 
   useEffect(() => {
@@ -120,7 +127,7 @@ export function App() {
       selectedSet.words,
       10,
       Math.random,
-      (word) => word.status !== "well-known",
+      (word) => getWordSelectionWeight(word.status),
     );
     if (queue.length === 0) return;
     setStudySession({
@@ -130,36 +137,94 @@ export function App() {
     });
   }
 
-  async function finishLearning(updates: ProgressUpdate[]) {
-    if (studySession && updates.length > 0) {
-      const response = await fetch(`/api/sets/${encodeURIComponent(studySession.set.id)}/progress`, {
+  function updateSetInView(updatedSet: VocabularySet) {
+    const stats = getVocabularyStats(updatedSet.words);
+    setSelectedSet((currentSet) =>
+      currentSet?.id === updatedSet.id ? updatedSet : currentSet,
+    );
+    setSets((currentSets) =>
+      currentSets.map((set) =>
+        set.id === updatedSet.id
+          ? {
+              ...set,
+              languages: updatedSet.languages,
+              wordCount: updatedSet.words.length,
+              ...stats,
+              createdAt: updatedSet.createdAt,
+            }
+          : set,
+      ),
+    );
+  }
+
+  async function saveWordProgress(update: ProgressUpdate) {
+    if (!studySession) throw new Error("The learning session has ended.");
+    const response = await fetch(
+      `/api/sets/${encodeURIComponent(studySession.set.id)}/progress`,
+      {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ updates }),
-      });
+        body: JSON.stringify({ updates: [update] }),
+      },
+    );
+    const result = (await response.json()) as VocabularySet | { error: string };
+    if (!response.ok) {
+      throw new Error("error" in result ? result.error : "Could not save your progress.");
+    }
+    updateSetInView(result as VocabularySet);
+  }
+
+  function finishLearning() {
+    setStudySession(null);
+  }
+
+  async function resetSelectedSetProgress() {
+    if (!selectedSet || !window.confirm(`Reset learning progress for "${selectedSet.name}"?`)) {
+      return;
+    }
+
+    setError("");
+    setIsSetActionPending(true);
+    try {
+      const response = await fetch(
+        `/api/sets/${encodeURIComponent(selectedSet.id)}/progress/reset`,
+        { method: "POST" },
+      );
       const result = (await response.json()) as VocabularySet | { error: string };
       if (!response.ok) {
-        throw new Error("error" in result ? result.error : "Could not save your progress.");
+        throw new Error("error" in result ? result.error : "Could not reset learning progress.");
       }
-
-      const updatedSet = result as VocabularySet;
-      const stats = getVocabularyStats(updatedSet.words);
-      setSelectedSet(updatedSet);
-      setSets((currentSets) =>
-        currentSets.map((set) =>
-          set.id === updatedSet.id
-            ? {
-                ...set,
-                languages: updatedSet.languages,
-                wordCount: updatedSet.words.length,
-                ...stats,
-                createdAt: updatedSet.createdAt,
-              }
-            : set,
-        ),
-      );
+      updateSetInView(result as VocabularySet);
+    } catch (resetError) {
+      setError(resetError instanceof Error ? resetError.message : "Could not reset learning progress.");
+    } finally {
+      setIsSetActionPending(false);
     }
-    setStudySession(null);
+  }
+
+  async function removeSelectedSet() {
+    if (!selectedSet || !window.confirm(`Remove "${selectedSet.name}" and all its words?`)) {
+      return;
+    }
+
+    const setId = selectedSet.id;
+    setError("");
+    setIsSetActionPending(true);
+    try {
+      const response = await fetch(`/api/sets/${encodeURIComponent(setId)}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) {
+        const result = (await response.json()) as { error?: string };
+        throw new Error(result.error ?? "Could not remove this vocabulary set.");
+      }
+      setSets((currentSets) => currentSets.filter((set) => set.id !== setId));
+      setSelectedSet((currentSet) => currentSet?.id === setId ? null : currentSet);
+    } catch (removeError) {
+      setError(removeError instanceof Error ? removeError.message : "Could not remove this set.");
+    } finally {
+      setIsSetActionPending(false);
+    }
   }
 
   const selectedSetStats = selectedSet ? getVocabularyStats(selectedSet.words) : null;
@@ -170,6 +235,7 @@ export function App() {
         set={studySession.set}
         direction={studySession.direction}
         queue={studySession.queue}
+        onWordRated={saveWordProgress}
         onFinish={finishLearning}
         isDarkTheme={isDarkTheme}
         onToggleTheme={toggleTheme}
@@ -214,24 +280,20 @@ export function App() {
             </label>
 
             <div className="language-fields">
-              <label>
-                Language in column 1
-                <input
-                  required
-                  value={firstLanguage}
-                  onChange={(event) => setFirstLanguage(event.target.value)}
-                  placeholder="e.g. English"
-                />
-              </label>
-              <label>
-                Language in column 2
-                <input
-                  required
-                  value={secondLanguage}
-                  onChange={(event) => setSecondLanguage(event.target.value)}
-                  placeholder="e.g. Spanish"
-                />
-              </label>
+              <LanguageCombobox
+                id="first-language"
+                label="Language in column 1"
+                value={firstLanguage}
+                onChange={setFirstLanguage}
+                placeholder="e.g. English"
+              />
+              <LanguageCombobox
+                id="second-language"
+                label="Language in column 2"
+                value={secondLanguage}
+                onChange={setSecondLanguage}
+                placeholder="e.g. Spanish"
+              />
             </div>
 
             <label className="file-picker" htmlFor="csv-file">
@@ -335,6 +397,25 @@ export function App() {
                 {selectedSetStats.toLearnCount === 0 ? "All words are well known" : "Start learning"}
                 {selectedSetStats.toLearnCount > 0 && <span aria-hidden="true">→</span>}
               </button>
+              <div className="set-actions">
+                <button
+                  className="reset-set-button"
+                  type="button"
+                  onClick={() => void resetSelectedSetProgress()}
+                  disabled={isSetActionPending}
+                >
+                  Reset learning status
+                </button>
+                <button
+                  className="remove-set-button"
+                  type="button"
+                  onClick={() => void removeSelectedSet()}
+                  disabled={isSetActionPending}
+                >
+                  Remove set
+                </button>
+              </div>
+              {error && <p className="error-message" role="alert">{error}</p>}
             </div>
           )}
         </section>

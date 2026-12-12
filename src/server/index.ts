@@ -2,12 +2,14 @@ import express, { type NextFunction, type Request, type Response } from "express
 import path from "node:path";
 import {
   createVocabularySet,
+  deleteVocabularySet,
   getVocabularySet,
   listVocabularySets,
+  resetVocabularyProgress,
   updateVocabularyProgress,
 } from "./storage.js";
 import { CsvValidationError, parseVocabularyCsv } from "./csv.js";
-import { WORD_STATUSES, type WordStatus } from "../shared/types.js";
+import { LEARNING_STATUSES, type LearningStatus } from "../shared/types.js";
 
 const app = express();
 const port = Number(process.env.PORT ?? 3001);
@@ -30,6 +32,18 @@ app.get("/api/sets/:id", async (request, response, next) => {
       return;
     }
     response.json(set);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete("/api/sets/:id", async (request, response, next) => {
+  try {
+    if (!(await deleteVocabularySet(request.params.id))) {
+      response.status(404).json({ error: "Vocabulary set not found." });
+      return;
+    }
+    response.status(204).end();
   } catch (error) {
     next(error);
   }
@@ -65,6 +79,19 @@ app.post("/api/sets", async (request, response, next) => {
       response.status(400).json({ error: error.message });
       return;
     }
+    next(error);
+  }
+});
+
+app.post("/api/sets/:id/progress/reset", async (request, response, next) => {
+  try {
+    const set = await resetVocabularyProgress(request.params.id);
+    if (!set) {
+      response.status(404).json({ error: "Vocabulary set not found." });
+      return;
+    }
+    response.json(set);
+  } catch (error) {
     next(error);
   }
 });
@@ -128,7 +155,7 @@ function isCreateSetRequest(
 
 function isProgressUpdateRequest(
   value: unknown,
-): value is { updates: Array<{ wordIndex: number; status: WordStatus }> } {
+): value is { updates: Array<{ wordIndex: number; status: LearningStatus }> } {
   if (typeof value !== "object" || value === null) return false;
   const updates = (value as Record<string, unknown>).updates;
   return (
@@ -140,7 +167,7 @@ function isProgressUpdateRequest(
         Number.isSafeInteger(wordIndex) &&
         typeof wordIndex === "number" &&
         wordIndex >= 0 &&
-        WORD_STATUSES.some((allowedStatus) => allowedStatus === status)
+        LEARNING_STATUSES.some((allowedStatus) => allowedStatus === status)
       );
     })
   );

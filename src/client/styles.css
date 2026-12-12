@@ -686,6 +686,13 @@ footer {
   font-size: 14px;
 }
 
+.round-complete {
+  margin: 0 0 10px;
+  color: #527842;
+  font-size: 15px;
+  font-weight: 700;
+}
+
 .study-error {
   margin: 0 0 14px;
   color: #a53d36;
@@ -761,6 +768,57 @@ footer {
 .start-learning-button {
   width: 100%;
   margin-top: 12px;
+}
+
+.set-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #eceee9;
+}
+
+.reset-set-button,
+.remove-set-button,
+.retry-save-button {
+  padding: 5px 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.reset-set-button {
+  color: #64715e;
+}
+
+.remove-set-button {
+  color: #a34a42;
+}
+
+.reset-set-button:hover:not(:disabled),
+.remove-set-button:hover:not(:disabled),
+.retry-save-button:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.reset-set-button:disabled,
+.remove-set-button:disabled,
+.retry-save-button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.retry-save-button {
+  color: #a34a42;
+}
+
+.saving-progress {
+  margin: 0;
+  color: #75816f;
+  font-size: 12px;
 }
 
 :root[data-theme="dark"] {
@@ -892,6 +950,24 @@ footer {
 
 :root[data-theme="dark"] .assessment-complete {
   color: #a6c596;
+}
+
+:root[data-theme="dark"] .round-complete {
+  color: #b1d09f;
+}
+
+:root[data-theme="dark"] .set-actions {
+  border-color: #39443a;
+}
+
+:root[data-theme="dark"] .reset-set-button,
+:root[data-theme="dark"] .saving-progress {
+  color: #a7b1a4;
+}
+
+:root[data-theme="dark"] .remove-set-button,
+:root[data-theme="dark"] .retry-save-button {
+  color: #ffaaa1;
 }
 
 :root[data-theme="dark"] .study-error,
