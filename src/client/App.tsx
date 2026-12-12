@@ -21,6 +21,15 @@ interface ActiveStudySession {
   queue: StudyQueueItem<VocabularySet["words"][number]>[];
 }
 
+function createLearningQueue(set: VocabularySet, direction: LearningDirection) {
+  return createStudyQueue(
+    set.words,
+    10,
+    Math.random,
+    (word) => getWordSelectionWeight(getWordLearningStatus(word, direction)),
+  );
+}
+
 export function App() {
   const [themeMode, setThemeMode] = useState<"system" | "light" | "dark">(() => {
     const savedTheme = window.localStorage.getItem("memorize-theme");
@@ -128,12 +137,7 @@ export function App() {
 
   function startLearning() {
     if (!selectedSet) return;
-    const queue = createStudyQueue(
-      selectedSet.words,
-      10,
-      Math.random,
-      (word) => getWordSelectionWeight(getWordLearningStatus(word, studyDirection)),
-    );
+    const queue = createLearningQueue(selectedSet, studyDirection);
     if (queue.length === 0) return;
     setStudySession({
       set: selectedSet,
@@ -146,6 +150,11 @@ export function App() {
     const stats = getVocabularyStats(updatedSet.words);
     setSelectedSet((currentSet) =>
       currentSet?.id === updatedSet.id ? updatedSet : currentSet,
+    );
+    setStudySession((currentSession) =>
+      currentSession?.set.id === updatedSet.id
+        ? { ...currentSession, set: updatedSet }
+        : currentSession,
     );
     setSets((currentSets) =>
       currentSets.map((set) =>
@@ -160,6 +169,11 @@ export function App() {
           : set,
       ),
     );
+  }
+
+  function getNewStudyQueue() {
+    if (!studySession) return [];
+    return createLearningQueue(studySession.set, studySession.direction);
   }
 
   async function saveWordProgress(update: ProgressUpdate) {
@@ -241,6 +255,7 @@ export function App() {
         direction={studySession.direction}
         queue={studySession.queue}
         onWordRated={saveWordProgress}
+        onNewSeries={getNewStudyQueue}
         onFinish={finishLearning}
         isDarkTheme={isDarkTheme}
         onToggleTheme={toggleTheme}

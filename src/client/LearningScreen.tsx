@@ -45,6 +45,7 @@ interface LearningScreenProps {
   direction: LearningDirection;
   queue: StudyQueueItem<VocabularySet["words"][number]>[];
   onWordRated: (update: ProgressUpdate) => Promise<void>;
+  onNewSeries: () => StudyQueueItem<VocabularySet["words"][number]>[];
   onFinish: () => void;
   isDarkTheme: boolean;
   onToggleTheme: () => void;
@@ -55,6 +56,7 @@ export function LearningScreen({
   direction,
   queue,
   onWordRated,
+  onNewSeries,
   onFinish,
   isDarkTheme,
   onToggleTheme,
@@ -378,6 +380,37 @@ export function LearningScreen({
     setVoiceError("");
   }
 
+  function startNewSeries() {
+    if (savingIndex !== null) return;
+
+    const unsavedIndex = assessments.findIndex(
+      (assessment) => assessment.status !== null && !assessment.saved,
+    );
+    if (unsavedIndex !== -1) {
+      setCurrentIndex(unsavedIndex);
+      setError("Save the pending word rating before starting a new series.");
+      return;
+    }
+
+    const nextQueue = onNewSeries();
+    if (nextQueue.length === 0) {
+      setError("There are no words left to learn in this direction.");
+      return;
+    }
+
+    cancelVoiceRecognition();
+    window.speechSynthesis?.cancel();
+    setStudyQueue(nextQueue);
+    setCurrentIndex(0);
+    setRound(1);
+    setIsGroupComplete(false);
+    setIsRoundComplete(false);
+    setAssessments(createWordAssessments(nextQueue.length));
+    setError("");
+    setSpeechError("");
+    setVoiceError("");
+  }
+
   function finish() {
     if (savingIndex !== null) return;
     const unsavedIndex = assessments.findIndex(
@@ -400,6 +433,17 @@ export function LearningScreen({
           {String(studyQueue.length).padStart(2, "0")}
         </p>
         <div className="study-topbar-actions">
+          <button
+            className="finish-button"
+            type="button"
+            onClick={startNewSeries}
+            disabled={
+              savingIndex !== null ||
+              assessments.some((assessment) => assessment.status !== null && !assessment.saved)
+            }
+          >
+            New series
+          </button>
           <label className="voice-mode-toggle">
             <input
               type="checkbox"
