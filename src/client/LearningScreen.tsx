@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { LearningStatus, VocabularySet } from "../shared/types";
-import { getNextLearningStatus, type StudyQueueItem } from "../shared/study";
+import {
+  createNextStudyRound,
+  getNextLearningStatus,
+  type StudyQueueItem,
+} from "../shared/study";
 import {
   createSpeechRecognizer,
   getSpeechLocale,
@@ -149,13 +153,9 @@ export function LearningScreen({
       return;
     }
 
-    setStudyQueue((currentQueue) =>
-      currentQueue.map((item, index) => ({
-        ...item,
-        word: { ...item.word, status: scores[index] },
-      })),
-    );
-    setAssessments(createWordAssessments(studyQueue.length));
+    const nextQueue = createNextStudyRound(studyQueue, scores);
+    setStudyQueue(nextQueue);
+    setAssessments(createWordAssessments(nextQueue.length));
     setCurrentIndex(0);
     setRound((currentRound) => currentRound + 1);
   }, [assessments, isRoundComplete, isVoiceMode, studyQueue.length]);
@@ -355,13 +355,9 @@ export function LearningScreen({
       return;
     }
 
-    setStudyQueue((currentQueue) =>
-      currentQueue.map((item, index) => ({
-        ...item,
-        word: { ...item.word, status: scores[index] },
-      })),
-    );
-    setAssessments(createWordAssessments(studyQueue.length));
+    const nextQueue = createNextStudyRound(studyQueue, scores);
+    setStudyQueue(nextQueue);
+    setAssessments(createWordAssessments(nextQueue.length));
     setCurrentIndex(0);
     setRound((currentRound) => currentRound + 1);
     setIsRoundComplete(false);

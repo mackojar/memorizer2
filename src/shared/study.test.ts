@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   createStudyQueue,
+  createNextStudyRound,
   getNextLearningStatus,
   getVocabularyStats,
   getWordSelectionWeight,
   normalizeLearningStatus,
+  type StudyQueueItem,
 } from "./study.js";
+import type { LearningStatus } from "./types.js";
 
 test("creates a random, unique queue of up to ten words", () => {
   const words = Array.from({ length: 20 }, (_, index) => `word-${index}`);
@@ -27,6 +30,19 @@ test("uses every word when the set contains fewer than ten", () => {
     createStudyQueue(words, 10, () => 0).map((item) => item.word).sort(),
     [...words].sort(),
   );
+});
+
+test("removes words that reach status five from the next round", () => {
+  const queue: StudyQueueItem<{ first: string; status: LearningStatus }>[] = [
+    { index: 0, word: { first: "learned", status: 4 } },
+    { index: 1, word: { first: "still learning", status: 3 } },
+  ];
+
+  assert.deepEqual(createNextStudyRound(queue, [5, 4]), [
+    { index: 1, word: { first: "still learning", status: 4 } },
+  ]);
+  assert.deepEqual(createNextStudyRound(queue, [5, 5]), []);
+  assert.throws(() => createNextStudyRound(queue, [5]), /Every queued word/);
 });
 
 test("weights lower-status words more heavily and excludes well-known words", () => {

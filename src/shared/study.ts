@@ -5,6 +5,21 @@ export interface StudyQueueItem<T> {
   word: T;
 }
 
+export function createNextStudyRound<T extends { status: LearningStatus }>(
+  queue: readonly StudyQueueItem<T>[],
+  statuses: readonly LearningStatus[],
+): StudyQueueItem<T>[] {
+  if (statuses.length !== queue.length) {
+    throw new RangeError("Every queued word must have a learning status.");
+  }
+
+  return queue.flatMap(({ index, word }, queueIndex) => {
+    const status = statuses[queueIndex];
+    if (status === 5) return [];
+    return [{ index, word: { ...word, status } }];
+  });
+}
+
 export function getNextLearningStatus(current: LearningStatus, knewWord: boolean): LearningStatus {
   if (current === 0) return knewWord ? 5 : 1;
   return Math.min(5, Math.max(1, current + (knewWord ? 1 : -1))) as LearningStatus;
