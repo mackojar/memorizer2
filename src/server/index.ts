@@ -1,0 +1,102 @@
+import express, { type NextFunction, type Request, type Response } from "express";
+import path from "node:path";
+import { createVocabularySet, getVocabularySet, listVocabularySets } from "./storage.js";
+import { CsvValidationError, parseVocabularyCsv } from "./csv.js";
+
+const app = express();
+const port = Number(process.env.PORT ?? 3001);
+
+app.use(express.json({ limit: "2mb" }));
+
+app.get("/api/sets", async (_request, response, next) => {
+  try {
+    response.json(await listVocabularySets());
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/sets/:id", async (request, response, next) => {
+  try {
+    const set = await getVocabularySet(request.params.id);
+    if (!set) {
+      response.status(404).json({ error: "Vocabulary set not found." });
+      return;
+    }
+    response.json(set);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/sets", async (request, response, next) => {
+  const body: unknown = request.body;
+  if (!isCreateSetRequest(body)) {
+    response.status(400).json({
+      error: "Provide a set name, both language names, and CSV content.",
+    });
+    return;
+  }
+
+  const name = body.name.trim();
+  const firstLanguage = body.firstLanguage.trim();
+  const secondLanguage = body.secondLanguage.trim();
+  if (!name || !firstLanguage || !secondLanguage) {
+    response.status(400).json({ error: "Set name and language names cannot be empty." });
+    return;
+  }
+
+  try {
+    const words = parseVocabularyCsv(body.csv);
+    const set = await createVocabularySet({
+      name,
+      languages: [firstLanguage, secondLanguage],
+      words,
+    });
+    response.status(201).json(set);
+  } catch (error) {
+    if (error instanceof CsvValidationError) {
+      response.status(400).json({ error: error.message });
+      return;
+    }
+    next(error);
+  }
+});
+
+app.use("/api", (_request, response) => {
+  response.status(404).json({ error: "API endpoint not found." });
+});
+
+const clientBuildDirectory = path.resolve("dist/client");
+app.use(express.static(clientBuildDirectory));
+app.get("/{*splat}", (_request, response, next) => {
+  response.sendFile(path.join(clientBuildDirectory, "index.html"), (error) => {
+    if (error) next(error);
+  });
+});
+
+app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
+  console.error(error);
+  if (error instanceof SyntaxError && "body" in error) {
+    response.status(400).json({ error: "Request body must contain valid JSON." });
+    return;
+  }
+  response.status(500).json({ error: "An unexpected server error occurred." });
+});
+
+function isCreateSetRequest(
+  value: unknown,
+): value is { name: string; firstLanguage: string; secondLanguage: string; csv: string } {
+  if (typeof value !== "object" || value === null) return false;
+  const request = value as Record<string, unknown>;
+  return (
+    typeof request.name === "string" &&
+    typeof request.firstLanguage === "string" &&
+    typeof request.secondLanguage === "string" &&
+    typeof request.csv === "string"
+  );
+}
+
+app.listen(port, () => {
+  console.log(`Memorize server listening on http://127.0.0.1:${port}`);
+});
