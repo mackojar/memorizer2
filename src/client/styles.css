@@ -420,14 +420,33 @@ input::placeholder {
 }
 
 .set-stats {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: 7px;
   color: #747d70;
   font-size: 11px;
 }
 
-.set-stats span {
+.set-stats-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px 8px;
+}
+
+.set-stats-direction {
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.set-stats-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.set-stats-values span {
+  border: 1px solid transparent;
   padding: 4px 7px;
   border-radius: 20px;
   background: #f3f5f0;
@@ -1047,7 +1066,7 @@ footer {
 :root[data-theme="dark"] .empty-state,
 :root[data-theme="dark"] .set-card,
 :root[data-theme="dark"] .word-count,
-:root[data-theme="dark"] .set-stats span {
+:root[data-theme="dark"] .set-stats-values span {
   border-color: #39443a;
   background: #252d26;
 }

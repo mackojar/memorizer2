@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
+  LearningDirection,
   LearningStatus,
   VocabularySet,
   VocabularySetSummary,
@@ -47,7 +48,8 @@ export async function createVocabularySet(input: {
   const words: VocabularyWord[] = input.words.map(([first, second]) => ({
     first,
     second,
-    status: 0,
+    firstToSecondStatus: 0,
+    secondToFirstStatus: 0,
   }));
   const set: VocabularySet = {
     id: randomUUID(),
@@ -67,16 +69,24 @@ export async function createVocabularySet(input: {
 
 export async function updateVocabularyProgress(
   id: string,
-  updates: Array<{ wordIndex: number; status: LearningStatus }>,
+  updates: Array<{
+    wordIndex: number;
+    direction: LearningDirection;
+    status: LearningStatus;
+  }>,
 ): Promise<VocabularySet | null> {
   const set = await getVocabularySet(id);
   if (!set) return null;
 
-  for (const { wordIndex, status } of updates) {
+  for (const { wordIndex, direction, status } of updates) {
     if (wordIndex < 0 || wordIndex >= set.words.length) {
       throw new RangeError(`Word index ${wordIndex} is outside this vocabulary set.`);
     }
-    set.words[wordIndex].status = status;
+    if (direction === 0) {
+      set.words[wordIndex].firstToSecondStatus = status;
+    } else {
+      set.words[wordIndex].secondToFirstStatus = status;
+    }
   }
 
   await writeVocabularySet(set);
@@ -86,7 +96,10 @@ export async function updateVocabularyProgress(
 export async function resetVocabularyProgress(id: string): Promise<VocabularySet | null> {
   const set = await getVocabularySet(id);
   if (!set) return null;
-  for (const word of set.words) word.status = 0;
+  for (const word of set.words) {
+    word.firstToSecondStatus = 0;
+    word.secondToFirstStatus = 0;
+  }
   await writeVocabularySet(set);
   return set;
 }
@@ -118,17 +131,26 @@ function summarizeSet(set: VocabularySet): VocabularySetSummary {
 async function readVocabularySet(filePath: string): Promise<VocabularySet> {
   const content = await readFile(filePath, "utf8");
   const storedSet = JSON.parse(content) as Omit<VocabularySet, "words"> & {
-    words: Array<Omit<VocabularyWord, "status"> & { status: unknown }>;
+    words: Array<{
+      first: string;
+      second: string;
+      firstToSecondStatus?: unknown;
+      secondToFirstStatus?: unknown;
+    }>;
   };
-  let needsMigration = false;
   const words = storedSet.words.map((word) => {
-    const status = normalizeLearningStatus(word.status);
-    if (status !== word.status) needsMigration = true;
-    return { ...word, status };
+    return {
+      first: word.first,
+      second: word.second,
+      firstToSecondStatus: Object.hasOwn(word, "firstToSecondStatus")
+        ? normalizeLearningStatus(word.firstToSecondStatus)
+        : 0,
+      secondToFirstStatus: Object.hasOwn(word, "secondToFirstStatus")
+        ? normalizeLearningStatus(word.secondToFirstStatus)
+        : 0,
+    };
   });
-  const set: VocabularySet = { ...storedSet, words };
-  if (needsMigration) await writeVocabularySet(set);
-  return set;
+  return { ...storedSet, words };
 }
 
 async function writeVocabularySet(set: VocabularySet): Promise<void> {

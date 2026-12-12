@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import type { LearningStatus, VocabularySet } from "../shared/types";
+import type { LearningDirection, LearningStatus, VocabularySet } from "../shared/types";
 import {
   createNextStudyRound,
   getNextLearningStatus,
+  getWordLearningStatus,
   type StudyQueueItem,
 } from "../shared/study";
 import {
@@ -15,6 +16,7 @@ import { ThemeToggle } from "./ThemeToggle";
 
 export interface ProgressUpdate {
   wordIndex: number;
+  direction: LearningDirection;
   status: LearningStatus;
 }
 
@@ -40,7 +42,7 @@ function createWordAssessments(count: number): WordAssessment[] {
 
 interface LearningScreenProps {
   set: VocabularySet;
-  direction: 0 | 1;
+  direction: LearningDirection;
   queue: StudyQueueItem<VocabularySet["words"][number]>[];
   onWordRated: (update: ProgressUpdate) => Promise<void>;
   onFinish: () => void;
@@ -80,6 +82,7 @@ export function LearningScreen({
   const secondWord = direction === 0 ? currentItem.word.second : currentItem.word.first;
   const firstLanguage = set.languages[direction];
   const secondLanguage = set.languages[secondDirection];
+  const currentStatus = getWordLearningStatus(currentItem.word, direction);
 
   useEffect(
     () => () => {
@@ -153,7 +156,7 @@ export function LearningScreen({
       return;
     }
 
-    const nextQueue = createNextStudyRound(studyQueue, scores);
+    const nextQueue = createNextStudyRound(studyQueue, scores, direction);
     setStudyQueue(nextQueue);
     setAssessments(createWordAssessments(nextQueue.length));
     setCurrentIndex(0);
@@ -176,7 +179,7 @@ export function LearningScreen({
     setError("");
     setSavingIndex(queueIndex);
     try {
-      await onWordRated({ wordIndex: studyQueue[queueIndex].index, status });
+      await onWordRated({ wordIndex: studyQueue[queueIndex].index, direction, status });
       setAssessment(queueIndex, { saved: true });
       if (
         advanceAfterSave &&
@@ -198,7 +201,7 @@ export function LearningScreen({
       return;
     }
 
-    const status = getNextLearningStatus(currentItem.word.status, false);
+    const status = getNextLearningStatus(currentStatus, false);
     setAssessment(currentIndex, {
       firstKnown: false,
       status,
@@ -209,7 +212,7 @@ export function LearningScreen({
   }
 
   function answerSecond(known: boolean) {
-    const status = getNextLearningStatus(currentItem.word.status, known);
+    const status = getNextLearningStatus(currentStatus, known);
     setAssessment(currentIndex, {
       secondKnown: known,
       status,
@@ -229,7 +232,7 @@ export function LearningScreen({
   function answerWithVoice(transcript: string) {
     const knewWord =
       normalizeSpokenAnswer(transcript) === normalizeSpokenAnswer(secondWord);
-    const status = getNextLearningStatus(currentItem.word.status, knewWord);
+    const status = getNextLearningStatus(currentStatus, knewWord);
     setAssessment(currentIndex, {
       firstKnown: true,
       secondKnown: knewWord,
@@ -355,7 +358,7 @@ export function LearningScreen({
       return;
     }
 
-    const nextQueue = createNextStudyRound(studyQueue, scores);
+    const nextQueue = createNextStudyRound(studyQueue, scores, direction);
     setStudyQueue(nextQueue);
     setAssessments(createWordAssessments(nextQueue.length));
     setCurrentIndex(0);

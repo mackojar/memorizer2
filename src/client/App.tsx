@@ -1,8 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
-import type { VocabularySet, VocabularySetSummary } from "../shared/types";
+import type {
+  LearningDirection,
+  VocabularySet,
+  VocabularySetSummary,
+} from "../shared/types";
 import {
   createStudyQueue,
   getVocabularyStats,
+  getWordLearningStatus,
   getWordSelectionWeight,
   type StudyQueueItem,
 } from "../shared/study";
@@ -12,7 +17,7 @@ import { ThemeToggle } from "./ThemeToggle";
 
 interface ActiveStudySession {
   set: VocabularySet;
-  direction: 0 | 1;
+  direction: LearningDirection;
   queue: StudyQueueItem<VocabularySet["words"][number]>[];
 }
 
@@ -30,7 +35,7 @@ export function App() {
   const [file, setFile] = useState<File | null>(null);
   const [sets, setSets] = useState<VocabularySetSummary[]>([]);
   const [selectedSet, setSelectedSet] = useState<VocabularySet | null>(null);
-  const [studyDirection, setStudyDirection] = useState<0 | 1>(0);
+  const [studyDirection, setStudyDirection] = useState<LearningDirection>(0);
   const [studySession, setStudySession] = useState<ActiveStudySession | null>(null);
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
@@ -127,7 +132,7 @@ export function App() {
       selectedSet.words,
       10,
       Math.random,
-      (word) => getWordSelectionWeight(word.status),
+      (word) => getWordSelectionWeight(getWordLearningStatus(word, studyDirection)),
     );
     if (queue.length === 0) return;
     setStudySession({
@@ -352,8 +357,28 @@ export function App() {
                     </span>
                     <span className="language-pair">{set.languages[0]} <span aria-hidden="true">↔</span> {set.languages[1]}</span>
                     <span className="set-stats">
-                      <span className="known-stat">{set.wellKnownCount} known well</span>
-                      <span>{set.toLearnCount} to learn</span>
+                      <span className="set-stats-row">
+                        <span className="set-stats-direction">
+                          {set.languages[0]} → {set.languages[1]}
+                        </span>
+                        <span className="set-stats-values">
+                          <span className="known-stat">
+                            {set.firstToSecondStats.wellKnownCount} known well
+                          </span>
+                          <span>{set.firstToSecondStats.toLearnCount} to learn</span>
+                        </span>
+                      </span>
+                      <span className="set-stats-row">
+                        <span className="set-stats-direction">
+                          {set.languages[1]} → {set.languages[0]}
+                        </span>
+                        <span className="set-stats-values">
+                          <span className="known-stat">
+                            {set.secondToFirstStats.wellKnownCount} known well
+                          </span>
+                          <span>{set.secondToFirstStats.toLearnCount} to learn</span>
+                        </span>
+                      </span>
                     </span>
                   </button>
                 </li>

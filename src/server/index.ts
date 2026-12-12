@@ -9,7 +9,11 @@ import {
   updateVocabularyProgress,
 } from "./storage.js";
 import { CsvValidationError, parseVocabularyCsv } from "./csv.js";
-import { LEARNING_STATUSES, type LearningStatus } from "../shared/types.js";
+import {
+  LEARNING_STATUSES,
+  type LearningDirection,
+  type LearningStatus,
+} from "../shared/types.js";
 
 const app = express();
 const port = Number(process.env.PORT ?? 3001);
@@ -155,18 +159,25 @@ function isCreateSetRequest(
 
 function isProgressUpdateRequest(
   value: unknown,
-): value is { updates: Array<{ wordIndex: number; status: LearningStatus }> } {
+): value is {
+  updates: Array<{
+    wordIndex: number;
+    direction: LearningDirection;
+    status: LearningStatus;
+  }>;
+} {
   if (typeof value !== "object" || value === null) return false;
   const updates = (value as Record<string, unknown>).updates;
   return (
     Array.isArray(updates) &&
     updates.every((update) => {
       if (typeof update !== "object" || update === null) return false;
-      const { wordIndex, status } = update as Record<string, unknown>;
+      const { wordIndex, direction, status } = update as Record<string, unknown>;
       return (
         Number.isSafeInteger(wordIndex) &&
         typeof wordIndex === "number" &&
         wordIndex >= 0 &&
+        (direction === 0 || direction === 1) &&
         LEARNING_STATUSES.some((allowedStatus) => allowedStatus === status)
       );
     })

@@ -3,13 +3,14 @@ import test from "node:test";
 import {
   createStudyQueue,
   createNextStudyRound,
+  getWordLearningStatus,
   getNextLearningStatus,
   getVocabularyStats,
   getWordSelectionWeight,
   normalizeLearningStatus,
   type StudyQueueItem,
 } from "./study.js";
-import type { LearningStatus } from "./types.js";
+import type { VocabularyWord } from "./types.js";
 
 test("creates a random, unique queue of up to ten words", () => {
   const words = Array.from({ length: 20 }, (_, index) => `word-${index}`);
@@ -33,41 +34,98 @@ test("uses every word when the set contains fewer than ten", () => {
 });
 
 test("removes words that reach status five from the next round", () => {
-  const queue: StudyQueueItem<{ first: string; status: LearningStatus }>[] = [
-    { index: 0, word: { first: "learned", status: 4 } },
-    { index: 1, word: { first: "still learning", status: 3 } },
+  const queue: StudyQueueItem<VocabularyWord>[] = [
+    {
+      index: 0,
+      word: {
+        first: "learned",
+        second: "nauczone",
+        firstToSecondStatus: 4,
+        secondToFirstStatus: 2,
+      },
+    },
+    {
+      index: 1,
+      word: {
+        first: "still learning",
+        second: "nadal do nauki",
+        firstToSecondStatus: 3,
+        secondToFirstStatus: 1,
+      },
+    },
   ];
 
-  assert.deepEqual(createNextStudyRound(queue, [5, 4]), [
-    { index: 1, word: { first: "still learning", status: 4 } },
+  assert.deepEqual(createNextStudyRound(queue, [5, 4], 0), [
+    {
+      index: 1,
+      word: {
+        first: "still learning",
+        second: "nadal do nauki",
+        firstToSecondStatus: 4,
+        secondToFirstStatus: 1,
+      },
+    },
   ]);
-  assert.deepEqual(createNextStudyRound(queue, [5, 5]), []);
-  assert.throws(() => createNextStudyRound(queue, [5]), /Every queued word/);
+  assert.deepEqual(createNextStudyRound(queue, [5, 5], 0), []);
+  assert.throws(() => createNextStudyRound(queue, [5], 0), /Every queued word/);
+});
+
+test("reads and selects learning status independently by direction", () => {
+  const words: VocabularyWord[] = [
+    {
+      first: "forward mastered",
+      second: "reverse to learn",
+      firstToSecondStatus: 5,
+      secondToFirstStatus: 1,
+    },
+    {
+      first: "forward to learn",
+      second: "reverse mastered",
+      firstToSecondStatus: 2,
+      secondToFirstStatus: 5,
+    },
+  ];
+
+  assert.equal(getWordLearningStatus(words[0], 0), 5);
+  assert.equal(getWordLearningStatus(words[0], 1), 1);
+  assert.deepEqual(
+    createStudyQueue(words, 10, () => 0, (word) =>
+      getWordSelectionWeight(getWordLearningStatus(word, 0)),
+    ).map(({ index }) => index),
+    [1],
+  );
+  assert.deepEqual(
+    createStudyQueue(words, 10, () => 0, (word) =>
+      getWordSelectionWeight(getWordLearningStatus(word, 1)),
+    ).map(({ index }) => index),
+    [0],
+  );
 });
 
 test("weights lower-status words more heavily and excludes well-known words", () => {
   const words = [
-    { first: "well-known", status: 5 as const },
-    { first: "low", status: 1 as const },
-    { first: "new", status: 0 as const },
-    { first: "nearly-known", status: 4 as const },
+    { first: "well-known", second: "", firstToSecondStatus: 5 as const, secondToFirstStatus: 5 as const },
+    { first: "low", second: "", firstToSecondStatus: 1 as const, secondToFirstStatus: 1 as const },
+    { first: "new", second: "", firstToSecondStatus: 0 as const, secondToFirstStatus: 0 as const },
+    { first: "nearly-known", second: "", firstToSecondStatus: 4 as const, secondToFirstStatus: 4 as const },
   ];
-  const queue = createStudyQueue(words, 10, () => 0, (word) => getWordSelectionWeight(word.status));
+  const queue = createStudyQueue(words, 10, () =>
+    0, (word) => getWordSelectionWeight(word.firstToSecondStatus));
 
   assert.deepEqual(queue.map(({ index }) => index).sort(), [1, 2, 3]);
-  assert.equal(queue.some(({ word }) => word.status === 5), false);
+  assert.equal(queue.some(({ word }) => word.firstToSecondStatus === 5), false);
   assert.equal(getWordSelectionWeight(0), 6);
   assert.equal(getWordSelectionWeight(4), 2);
 
   const lowStatusPick = createStudyQueue(words.slice(2), 1, () => 0.7, (word) =>
-    getWordSelectionWeight(word.status));
+    getWordSelectionWeight(word.firstToSecondStatus));
   assert.equal(lowStatusPick[0].word.first, "new");
 
   const higherStatusPick = createStudyQueue(words.slice(2), 1, () => 0.8, (word) =>
-    getWordSelectionWeight(word.status));
+    getWordSelectionWeight(word.firstToSecondStatus));
   assert.equal(higherStatusPick[0].word.first, "nearly-known");
   assert.deepEqual(createStudyQueue([words[0]], 10, () => 0, (word) =>
-    getWordSelectionWeight(word.status)), []);
+    getWordSelectionWeight(word.firstToSecondStatus)), []);
 });
 
 test("moves learning status from the default, with a minimum of one and maximum of five", () => {
@@ -88,13 +146,18 @@ test("migrates the previous string-based learning statuses", () => {
   assert.throws(() => normalizeLearningStatus("invalid"), /Unsupported vocabulary/);
 });
 
-test("counts words to learn as every status except well-known", () => {
+test("counts mastery separately for each learning direction", () => {
   assert.deepEqual(
     getVocabularyStats([
-      { first: "one", second: "uno", status: 5 },
-      { first: "two", second: "dos", status: 1 },
-      { first: "three", second: "tres", status: 0 },
+      { first: "one", second: "uno", firstToSecondStatus: 5, secondToFirstStatus: 5 },
+      { first: "two", second: "dos", firstToSecondStatus: 5, secondToFirstStatus: 1 },
+      { first: "three", second: "tres", firstToSecondStatus: 0, secondToFirstStatus: 0 },
     ]),
-    { wellKnownCount: 1, toLearnCount: 2 },
+    {
+      firstToSecondStats: { wellKnownCount: 2, toLearnCount: 1 },
+      secondToFirstStats: { wellKnownCount: 1, toLearnCount: 2 },
+      wellKnownCount: 1,
+      toLearnCount: 2,
+    },
   );
 });

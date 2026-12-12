@@ -1,14 +1,27 @@
-import { LEARNING_STATUSES, type LearningStatus, type VocabularyWord } from "./types.js";
+import {
+  LEARNING_STATUSES,
+  type LearningDirection,
+  type LearningStatus,
+  type VocabularyWord,
+} from "./types.js";
 
 export interface StudyQueueItem<T> {
   index: number;
   word: T;
 }
 
-export function createNextStudyRound<T extends { status: LearningStatus }>(
-  queue: readonly StudyQueueItem<T>[],
+export function getWordLearningStatus(
+  word: VocabularyWord,
+  direction: LearningDirection,
+): LearningStatus {
+  return direction === 0 ? word.firstToSecondStatus : word.secondToFirstStatus;
+}
+
+export function createNextStudyRound(
+  queue: readonly StudyQueueItem<VocabularyWord>[],
   statuses: readonly LearningStatus[],
-): StudyQueueItem<T>[] {
+  direction: LearningDirection,
+): StudyQueueItem<VocabularyWord>[] {
   if (statuses.length !== queue.length) {
     throw new RangeError("Every queued word must have a learning status.");
   }
@@ -16,7 +29,13 @@ export function createNextStudyRound<T extends { status: LearningStatus }>(
   return queue.flatMap(({ index, word }, queueIndex) => {
     const status = statuses[queueIndex];
     if (status === 5) return [];
-    return [{ index, word: { ...word, status } }];
+    return [{
+      index,
+      word:
+        direction === 0
+          ? { ...word, firstToSecondStatus: status }
+          : { ...word, secondToFirstStatus: status },
+    }];
   });
 }
 
@@ -42,8 +61,24 @@ export function getWordSelectionWeight(status: LearningStatus): number {
 }
 
 export function getVocabularyStats(words: readonly VocabularyWord[]) {
-  const wellKnownCount = words.filter((word) => word.status === 5).length;
+  const firstToSecondWellKnownCount = words.filter(
+    (word) => word.firstToSecondStatus === 5,
+  ).length;
+  const secondToFirstWellKnownCount = words.filter(
+    (word) => word.secondToFirstStatus === 5,
+  ).length;
+  const wellKnownCount = words.filter(
+    (word) => word.firstToSecondStatus === 5 && word.secondToFirstStatus === 5,
+  ).length;
   return {
+    firstToSecondStats: {
+      wellKnownCount: firstToSecondWellKnownCount,
+      toLearnCount: words.length - firstToSecondWellKnownCount,
+    },
+    secondToFirstStats: {
+      wellKnownCount: secondToFirstWellKnownCount,
+      toLearnCount: words.length - secondToFirstWellKnownCount,
+    },
     wellKnownCount,
     toLearnCount: words.length - wellKnownCount,
   };
