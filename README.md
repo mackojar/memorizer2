@@ -32,6 +32,8 @@ Select a saved set, choose which language to see first, and start a session. Eac
 
 Word status is a score from 0 to 5: 0 means not yet learned, 1–4 track increasing familiarity, and 5 means well known. Knowing a word from score 0 raises it to 5; not knowing it raises it to 1. For other scores, a correct answer increases the score and an incorrect one decreases it, with a minimum of 1. Set cards show counts of words at score 5 and words still to learn. You can also reset all scores in a set or remove a set.
 
+Enable **Voice answers** during a session to answer by speaking the translation instead of choosing a rating. Select **Speak answer** for each word to start listening; the app uses the set's language for recognition and shows whether the recognized answer matches. This requires microphone permission and a browser that supports speech recognition.
+
 The language fields suggest ten widely spoken languages plus Polish and also allow custom language names. The app follows the operating system's light/dark appearance by default. Use the theme switch to override it.
 
 ## Build and run

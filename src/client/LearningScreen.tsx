@@ -1,7 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { LearningStatus, VocabularySet } from "../shared/types";
 import { getNextLearningStatus, type StudyQueueItem } from "../shared/study";
-import { getSpeechLocale } from "./speech.js";
+import {
+  createSpeechRecognizer,
+  getSpeechLocale,
+  normalizeSpokenAnswer,
+  type SpeechRecognizer,
+} from "./speech.js";
 import { ThemeToggle } from "./ThemeToggle";
 
 export interface ProgressUpdate {
@@ -13,6 +18,7 @@ interface WordAssessment {
   firstKnown: boolean | null;
   secondKnown: boolean | null;
   status: LearningStatus | null;
+  recognizedAnswer: string | null;
   saved: boolean;
   advanceAfterSave: boolean;
 }
@@ -22,6 +28,7 @@ function createWordAssessments(count: number): WordAssessment[] {
     firstKnown: null,
     secondKnown: null,
     status: null,
+    recognizedAnswer: null,
     saved: false,
     advanceAfterSave: false,
   }));
@@ -57,6 +64,10 @@ export function LearningScreen({
   const [savingIndex, setSavingIndex] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [speechError, setSpeechError] = useState("");
+  const [voiceError, setVoiceError] = useState("");
+  const [isVoiceMode, setIsVoiceMode] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const recognitionRef = useRef<SpeechRecognizer | null>(null);
 
   const currentItem = studyQueue[currentIndex];
   const currentAssessment = assessments[currentIndex];
@@ -66,7 +77,14 @@ export function LearningScreen({
   const firstLanguage = set.languages[direction];
   const secondLanguage = set.languages[secondDirection];
 
-  useEffect(() => () => window.speechSynthesis?.cancel(), []);
+  useEffect(
+    () => () => {
+      window.speechSynthesis?.cancel();
+      recognitionRef.current?.abort();
+      recognitionRef.current = null;
+    },
+    [],
+  );
 
   function speakWord(word: string, language: string) {
     setSpeechError("");
@@ -117,9 +135,16 @@ export function LearningScreen({
       return;
     }
 
+    if (isRoundComplete) return;
+
     if (assessments.some(
       (assessment) => assessment.firstKnown === false && assessment.secondKnown === null,
     )) {
+      setIsRoundComplete(true);
+      return;
+    }
+
+    if (isVoiceMode) {
       setIsRoundComplete(true);
       return;
     }
@@ -133,7 +158,7 @@ export function LearningScreen({
     setAssessments(createWordAssessments(studyQueue.length));
     setCurrentIndex(0);
     setRound((currentRound) => currentRound + 1);
-  }, [assessments, studyQueue.length]);
+  }, [assessments, isRoundComplete, isVoiceMode, studyQueue.length]);
 
   function setAssessment(index: number, update: Partial<WordAssessment>) {
     setAssessments((previous) =>
@@ -194,6 +219,125 @@ export function LearningScreen({
     void saveRating(currentIndex, status, true);
   }
 
+  function cancelVoiceRecognition() {
+    const recognition = recognitionRef.current;
+    recognitionRef.current = null;
+    recognition?.abort();
+    setIsListening(false);
+  }
+
+  function answerWithVoice(transcript: string) {
+    const knewWord =
+      normalizeSpokenAnswer(transcript) === normalizeSpokenAnswer(secondWord);
+    const status = getNextLearningStatus(currentItem.word.status, knewWord);
+    setAssessment(currentIndex, {
+      firstKnown: true,
+      secondKnown: knewWord,
+      status,
+      recognizedAnswer: transcript,
+      saved: false,
+      advanceAfterSave: false,
+    });
+    void saveRating(currentIndex, status, false);
+  }
+
+  function getVoiceRecognitionError(errorCode: string) {
+    switch (errorCode) {
+      case "not-allowed":
+      case "service-not-allowed":
+        return "Microphone access was denied. Allow microphone access to use voice answers.";
+      case "audio-capture":
+        return "No microphone was found. Connect a microphone and try again.";
+      case "network":
+        return "Speech recognition is unavailable. Check your connection and try again.";
+      case "no-speech":
+        return "No speech was detected. Try again.";
+      default:
+        return "Speech recognition failed. Try again.";
+    }
+  }
+
+  function startVoiceRecognition() {
+    setVoiceError("");
+    const locale = getSpeechLocale(secondLanguage);
+    if (!locale) {
+      setVoiceError(
+        `Speech recognition for "${secondLanguage}" is not configured. Choose a known language or enter a locale such as en-US.`,
+      );
+      return;
+    }
+
+    let recognition: SpeechRecognizer | null;
+    try {
+      recognition = createSpeechRecognizer();
+    } catch (recognitionFailure) {
+      setVoiceError(
+        recognitionFailure instanceof Error
+          ? `Could not start speech recognition: ${recognitionFailure.message}`
+          : "Could not start speech recognition.",
+      );
+      return;
+    }
+    if (!recognition) {
+      setVoiceError("Speech recognition is not available in this browser.");
+      return;
+    }
+
+    let receivedResult = false;
+    recognition.lang = locale;
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.onresult = (event) => {
+      if (recognitionRef.current !== recognition) return;
+      const result = event.results[event.results.length - 1];
+      if (!result?.isFinal) return;
+
+      const transcript = result[0]?.transcript.trim();
+      if (!transcript) {
+        receivedResult = true;
+        recognitionRef.current = null;
+        setIsListening(false);
+        setVoiceError("No speech was detected. Try again.");
+        return;
+      }
+
+      receivedResult = true;
+      recognitionRef.current = null;
+      setIsListening(false);
+      answerWithVoice(transcript);
+    };
+    recognition.onerror = (event) => {
+      if (recognitionRef.current !== recognition) return;
+      recognitionRef.current = null;
+      setIsListening(false);
+      if (event.error !== "aborted") {
+        setVoiceError(getVoiceRecognitionError(event.error));
+      }
+    };
+    recognition.onend = () => {
+      if (recognitionRef.current !== recognition) return;
+      recognitionRef.current = null;
+      setIsListening(false);
+      if (!receivedResult) setVoiceError("No speech was detected. Try again.");
+    };
+
+    recognitionRef.current = recognition;
+    try {
+      window.speechSynthesis?.cancel();
+      recognition.start();
+      setIsListening(true);
+    } catch (recognitionFailure) {
+      recognitionRef.current = null;
+      setIsListening(false);
+      setVoiceError(
+        recognitionFailure instanceof Error
+          ? `Could not start speech recognition: ${recognitionFailure.message}`
+          : "Could not start speech recognition.",
+      );
+    }
+  }
+
   function retrySave(queueIndex: number) {
     const assessment = assessments[queueIndex];
     if (assessment.status === null || assessment.saved) return;
@@ -222,6 +366,7 @@ export function LearningScreen({
     setRound((currentRound) => currentRound + 1);
     setIsRoundComplete(false);
     setError("");
+    setVoiceError("");
   }
 
   function finish() {
@@ -246,6 +391,20 @@ export function LearningScreen({
           {String(studyQueue.length).padStart(2, "0")}
         </p>
         <div className="study-topbar-actions">
+          <label className="voice-mode-toggle">
+            <input
+              type="checkbox"
+              checked={isVoiceMode}
+              onChange={(event) => {
+                const enabled = event.currentTarget.checked;
+                if (!enabled) cancelVoiceRecognition();
+                setIsVoiceMode(enabled);
+                setVoiceError("");
+              }}
+            />
+            <span className="voice-mode-switch" aria-hidden="true" />
+            <span>Voice answers</span>
+          </label>
           <ThemeToggle isDark={isDarkTheme} onToggle={onToggleTheme} />
           <button
             className="finish-button"
@@ -267,6 +426,7 @@ export function LearningScreen({
               className="word-audio-button"
               type="button"
               aria-label={`Listen to ${firstLanguage} pronunciation`}
+              disabled={isListening}
               onClick={() => speakWord(firstWord, firstLanguage)}
             >
               <span aria-hidden="true">♫</span> Listen
@@ -281,6 +441,7 @@ export function LearningScreen({
                   className="word-audio-button"
                   type="button"
                   aria-label={`Listen to ${secondLanguage} pronunciation`}
+                  disabled={isListening}
                   onClick={() => speakWord(secondWord, secondLanguage)}
                 >
                   <span aria-hidden="true">♫</span> Listen
@@ -292,6 +453,7 @@ export function LearningScreen({
 
         <div className="study-assessment">
           {speechError && <p className="study-error" role="alert">{speechError}</p>}
+          {voiceError && <p className="study-error" role="alert">{voiceError}</p>}
           {currentAssessment.status !== null ? (
             <>
               {isGroupComplete && (
@@ -304,11 +466,30 @@ export function LearningScreen({
                   Round complete. Review any word, or continue to the next round.
                 </p>
               )}
-              <p className="assessment-complete" role="status">
-                {currentAssessment.secondKnown === true
-                  ? "You knew it"
-                  : "Did not know"}
-              </p>
+              {currentAssessment.recognizedAnswer !== null ? (
+                <>
+                  <p
+                    className={`assessment-complete voice-answer-result ${
+                      currentAssessment.secondKnown ? "correct" : "incorrect"
+                    }`}
+                    role="status"
+                  >
+                    {currentAssessment.secondKnown ? "Correct!" : "Not quite."}
+                  </p>
+                  <p className="voice-answer-details">
+                    You said “{currentAssessment.recognizedAnswer}”.
+                    {!currentAssessment.secondKnown && (
+                      <> The correct answer is <strong>{secondWord}</strong>.</>
+                    )}
+                  </p>
+                </>
+              ) : (
+                <p className="assessment-complete" role="status">
+                  {currentAssessment.secondKnown === true
+                    ? "You knew it"
+                    : "Did not know"}
+                </p>
+              )}
               {savingIndex === currentIndex ? (
                 <p className="saving-progress">Saving progress…</p>
               ) : (
@@ -321,6 +502,23 @@ export function LearningScreen({
                     Retry saving
                   </button>
                 )
+              )}
+            </>
+          ) : isVoiceMode ? (
+            <>
+              <h2>Say the translation aloud.</h2>
+              <button
+                className="answer-button voice-answer-button"
+                type="button"
+                disabled={savingIndex !== null}
+                onClick={isListening ? cancelVoiceRecognition : startVoiceRecognition}
+              >
+                {isListening ? "Cancel listening" : "Speak answer"}
+              </button>
+              {isListening && (
+                <p className="voice-listening" role="status">
+                  Listening… Say the word in {secondLanguage}.
+                </p>
               )}
             </>
           ) : currentAssessment.firstKnown === null ? (
@@ -342,7 +540,10 @@ export function LearningScreen({
           <button
             className="navigation-button previous-button"
             type="button"
-            onClick={() => setCurrentIndex((index) => index - 1)}
+            onClick={() => {
+              cancelVoiceRecognition();
+              setCurrentIndex((index) => index - 1);
+            }}
             disabled={currentIndex === 0}
           >
             <span aria-hidden="true">←</span> Previous
@@ -351,6 +552,7 @@ export function LearningScreen({
             className="navigation-button next-button"
             type="button"
             onClick={() => {
+              cancelVoiceRecognition();
               if (isRoundComplete && currentIndex === studyQueue.length - 1) {
                 startNextRound();
               } else {
