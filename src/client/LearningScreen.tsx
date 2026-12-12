@@ -229,19 +229,29 @@ export function LearningScreen({
     setIsListening(false);
   }
 
-  function answerWithVoice(transcript: string) {
-    const knewWord =
-      normalizeSpokenAnswer(transcript) === normalizeSpokenAnswer(secondWord);
+  function recordVoiceAnswer(knewWord: boolean, recognizedAnswer: string | null) {
+    setVoiceError("");
     const status = getNextLearningStatus(currentStatus, knewWord);
     setAssessment(currentIndex, {
       firstKnown: true,
       secondKnown: knewWord,
       status,
-      recognizedAnswer: transcript,
+      recognizedAnswer,
       saved: false,
       advanceAfterSave: false,
     });
     void saveRating(currentIndex, status, false);
+  }
+
+  function answerWithVoice(transcript: string) {
+    const knewWord =
+      normalizeSpokenAnswer(transcript) === normalizeSpokenAnswer(secondWord);
+    recordVoiceAnswer(knewWord, transcript);
+  }
+
+  function answerUnknown() {
+    cancelVoiceRecognition();
+    recordVoiceAnswer(false, null);
   }
 
   function getVoiceRecognitionError(errorCode: string) {
@@ -506,14 +516,24 @@ export function LearningScreen({
           ) : isVoiceMode ? (
             <>
               <h2>Say the translation aloud.</h2>
-              <button
-                className="answer-button voice-answer-button"
-                type="button"
-                disabled={savingIndex !== null}
-                onClick={isListening ? cancelVoiceRecognition : startVoiceRecognition}
-              >
-                {isListening ? "Cancel listening" : "Speak answer"}
-              </button>
+              <div className="assessment-buttons voice-answer-actions">
+                <button
+                  className="answer-button voice-answer-button"
+                  type="button"
+                  disabled={savingIndex !== null}
+                  onClick={isListening ? cancelVoiceRecognition : startVoiceRecognition}
+                >
+                  {isListening ? "Cancel listening" : "Speak answer"}
+                </button>
+                <button
+                  className="answer-button unsure-button voice-answer-button"
+                  type="button"
+                  disabled={savingIndex !== null}
+                  onClick={answerUnknown}
+                >
+                  I don’t know
+                </button>
+              </div>
               {isListening && (
                 <p className="voice-listening" role="status">
                   Listening… Say the word in {secondLanguage}.
