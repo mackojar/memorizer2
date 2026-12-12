@@ -49,6 +49,7 @@ export function LearningScreen({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [round, setRound] = useState(1);
   const [isGroupComplete, setIsGroupComplete] = useState(false);
+  const [isRoundComplete, setIsRoundComplete] = useState(false);
   const [assessments, setAssessments] = useState<WordAssessment[]>(() =>
     createWordAssessments(queue.length),
   );
@@ -74,6 +75,13 @@ export function LearningScreen({
 
     if (scores.every((status) => status === 5)) {
       setIsGroupComplete(true);
+      return;
+    }
+
+    if (assessments.some(
+      (assessment) => assessment.firstKnown === false && assessment.secondKnown === null,
+    )) {
+      setIsRoundComplete(true);
       return;
     }
 
@@ -153,6 +161,30 @@ export function LearningScreen({
     void saveRating(queueIndex, assessment.status, assessment.advanceAfterSave);
   }
 
+  function startNextRound() {
+    const scores = assessments.flatMap((assessment) =>
+      assessment.status === null ? [] : [assessment.status],
+    );
+    if (
+      scores.length !== studyQueue.length ||
+      assessments.some((assessment) => !assessment.saved)
+    ) {
+      return;
+    }
+
+    setStudyQueue((currentQueue) =>
+      currentQueue.map((item, index) => ({
+        ...item,
+        word: { ...item.word, status: scores[index] },
+      })),
+    );
+    setAssessments(createWordAssessments(studyQueue.length));
+    setCurrentIndex(0);
+    setRound((currentRound) => currentRound + 1);
+    setIsRoundComplete(false);
+    setError("");
+  }
+
   function finish() {
     if (savingIndex !== null) return;
     const unsavedIndex = assessments.findIndex(
@@ -207,6 +239,11 @@ export function LearningScreen({
                   All selected words are well known.
                 </p>
               )}
+              {isRoundComplete && (
+                <p className="round-ready" role="status">
+                  Round complete. Review any word, or continue to the next round.
+                </p>
+              )}
               <p className="assessment-complete" role="status">
                 {currentAssessment.secondKnown === true
                   ? "You knew it"
@@ -253,10 +290,20 @@ export function LearningScreen({
           <button
             className="navigation-button next-button"
             type="button"
-            onClick={() => setCurrentIndex((index) => index + 1)}
-            disabled={currentIndex === studyQueue.length - 1}
+            onClick={() => {
+              if (isRoundComplete && currentIndex === studyQueue.length - 1) {
+                startNextRound();
+              } else {
+                setCurrentIndex((index) => index + 1);
+              }
+            }}
+            disabled={
+              currentIndex === studyQueue.length - 1 &&
+              (isGroupComplete || !isRoundComplete)
+            }
           >
-            Next <span aria-hidden="true">→</span>
+            {isRoundComplete && currentIndex === studyQueue.length - 1 ? "Next round" : "Next"}
+            <span aria-hidden="true">→</span>
           </button>
         </nav>
       </section>

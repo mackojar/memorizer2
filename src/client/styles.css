@@ -693,6 +693,12 @@ footer {
   font-weight: 700;
 }
 
+.round-ready {
+  margin: 0 0 10px;
+  color: #64715e;
+  font-size: 13px;
+}
+
 .study-error {
   margin: 0 0 14px;
   color: #a53d36;
@@ -954,6 +960,10 @@ footer {
 
 :root[data-theme="dark"] .round-complete {
   color: #b1d09f;
+}
+
+:root[data-theme="dark"] .round-ready {
+  color: #a7b1a4;
 }
 
 :root[data-theme="dark"] .set-actions {
