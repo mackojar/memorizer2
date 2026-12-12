@@ -5,6 +5,7 @@ import type {
   VocabularySet,
   VocabularySetSummary,
   VocabularyWord,
+  WordStatus,
 } from "../shared/types.js";
 
 const setsDirectory = path.resolve(process.env.DATA_DIR ?? "data/sets");
@@ -60,6 +61,28 @@ export async function createVocabularySet(input: {
     words,
     createdAt: new Date().toISOString(),
   };
+
+  await writeFile(
+    path.join(setsDirectory, `${set.id}.json`),
+    `${JSON.stringify(set, null, 2)}\n`,
+    "utf8",
+  );
+  return set;
+}
+
+export async function updateVocabularyProgress(
+  id: string,
+  updates: Array<{ wordIndex: number; status: WordStatus }>,
+): Promise<VocabularySet | null> {
+  const set = await getVocabularySet(id);
+  if (!set) return null;
+
+  for (const { wordIndex, status } of updates) {
+    if (wordIndex >= set.words.length) {
+      throw new RangeError(`Word index ${wordIndex} is outside this vocabulary set.`);
+    }
+    set.words[wordIndex].status = status;
+  }
 
   await writeFile(
     path.join(setsDirectory, `${set.id}.json`),

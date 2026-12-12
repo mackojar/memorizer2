@@ -26,6 +26,10 @@ Upload a UTF-8 CSV without a header row. Each row must have exactly two non-empt
 
 Sets are stored as individual JSON files in `data/sets` by default. Set `DATA_DIR` to use another directory.
 
+## Learning
+
+Select a saved set, choose which language to see first, and start a session. Each session randomly selects up to ten words. Rate whether you know the prompt before its translation is shown, then rate it again after the reveal. A word becomes `well-known` only when both answers are positive; otherwise it becomes `needs-practice`. Incomplete answers leave the word's previous progress unchanged. Progress is saved when you finish the session.
+
 ## Build and run
 
 ```sh

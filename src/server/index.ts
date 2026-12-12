@@ -1,7 +1,13 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import path from "node:path";
-import { createVocabularySet, getVocabularySet, listVocabularySets } from "./storage.js";
+import {
+  createVocabularySet,
+  getVocabularySet,
+  listVocabularySets,
+  updateVocabularyProgress,
+} from "./storage.js";
 import { CsvValidationError, parseVocabularyCsv } from "./csv.js";
+import { WORD_STATUSES, type WordStatus } from "../shared/types.js";
 
 const app = express();
 const port = Number(process.env.PORT ?? 3001);
@@ -63,6 +69,29 @@ app.post("/api/sets", async (request, response, next) => {
   }
 });
 
+app.put("/api/sets/:id/progress", async (request, response, next) => {
+  const body: unknown = request.body;
+  if (!isProgressUpdateRequest(body)) {
+    response.status(400).json({ error: "Provide valid word progress updates." });
+    return;
+  }
+
+  try {
+    const updatedSet = await updateVocabularyProgress(request.params.id, body.updates);
+    if (!updatedSet) {
+      response.status(404).json({ error: "Vocabulary set not found." });
+      return;
+    }
+    response.json(updatedSet);
+  } catch (error) {
+    if (error instanceof RangeError) {
+      response.status(400).json({ error: "A word index is outside this vocabulary set." });
+      return;
+    }
+    next(error);
+  }
+});
+
 app.use("/api", (_request, response) => {
   response.status(404).json({ error: "API endpoint not found." });
 });
@@ -94,6 +123,26 @@ function isCreateSetRequest(
     typeof request.firstLanguage === "string" &&
     typeof request.secondLanguage === "string" &&
     typeof request.csv === "string"
+  );
+}
+
+function isProgressUpdateRequest(
+  value: unknown,
+): value is { updates: Array<{ wordIndex: number; status: WordStatus }> } {
+  if (typeof value !== "object" || value === null) return false;
+  const updates = (value as Record<string, unknown>).updates;
+  return (
+    Array.isArray(updates) &&
+    updates.every((update) => {
+      if (typeof update !== "object" || update === null) return false;
+      const { wordIndex, status } = update as Record<string, unknown>;
+      return (
+        Number.isSafeInteger(wordIndex) &&
+        typeof wordIndex === "number" &&
+        wordIndex >= 0 &&
+        WORD_STATUSES.some((allowedStatus) => allowedStatus === status)
+      );
+    })
   );
 }
 

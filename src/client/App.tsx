@@ -1,5 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { VocabularySet, VocabularySetSummary } from "../shared/types";
+import { createStudyQueue, type StudyQueueItem } from "../shared/study";
+import { LearningScreen, type ProgressUpdate } from "./LearningScreen";
+
+interface ActiveStudySession {
+  set: VocabularySet;
+  direction: 0 | 1;
+  queue: StudyQueueItem<VocabularySet["words"][number]>[];
+}
 
 export function App() {
   const [name, setName] = useState("");
@@ -8,6 +16,8 @@ export function App() {
   const [file, setFile] = useState<File | null>(null);
   const [sets, setSets] = useState<VocabularySetSummary[]>([]);
   const [selectedSet, setSelectedSet] = useState<VocabularySet | null>(null);
+  const [studyDirection, setStudyDirection] = useState<0 | 1>(0);
+  const [studySession, setStudySession] = useState<ActiveStudySession | null>(null);
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
@@ -72,6 +82,56 @@ export function App() {
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Could not open this set.");
     }
+  }
+
+  function startLearning() {
+    if (!selectedSet) return;
+    setStudySession({
+      set: selectedSet,
+      direction: studyDirection,
+      queue: createStudyQueue(selectedSet.words),
+    });
+  }
+
+  async function finishLearning(updates: ProgressUpdate[]) {
+    if (studySession && updates.length > 0) {
+      const response = await fetch(`/api/sets/${encodeURIComponent(studySession.set.id)}/progress`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ updates }),
+      });
+      const result = (await response.json()) as VocabularySet | { error: string };
+      if (!response.ok) {
+        throw new Error("error" in result ? result.error : "Could not save your progress.");
+      }
+
+      const updatedSet = result as VocabularySet;
+      setSelectedSet(updatedSet);
+      setSets((currentSets) =>
+        currentSets.map((set) =>
+          set.id === updatedSet.id
+            ? {
+                ...set,
+                languages: updatedSet.languages,
+                wordCount: updatedSet.words.length,
+                createdAt: updatedSet.createdAt,
+              }
+            : set,
+        ),
+      );
+    }
+    setStudySession(null);
+  }
+
+  if (studySession) {
+    return (
+      <LearningScreen
+        set={studySession.set}
+        direction={studySession.direction}
+        queue={studySession.queue}
+        onFinish={finishLearning}
+      />
+    );
   }
 
   return (
@@ -173,7 +233,10 @@ export function App() {
                   <button
                     className={`set-card${selectedSet?.id === set.id ? " selected" : ""}`}
                     type="button"
-                    onClick={() => void showSet(set.id)}
+                    onClick={() => {
+                      setStudyDirection(0);
+                      void showSet(set.id);
+                    }}
                   >
                     <span className="set-card-top">
                       <strong>{set.name}</strong>
@@ -203,6 +266,24 @@ export function App() {
               {selectedSet.words.length > 5 && (
                 <p className="more-words">and {selectedSet.words.length - 5} more…</p>
               )}
+              <label className="direction-picker">
+                Show this language first
+                <select
+                  value={studyDirection}
+                  onChange={(event) => setStudyDirection(event.target.value === "1" ? 1 : 0)}
+                >
+                  <option value={0}>{selectedSet.languages[0]}</option>
+                  <option value={1}>{selectedSet.languages[1]}</option>
+                </select>
+              </label>
+              <button
+                className="primary-button start-learning-button"
+                type="button"
+                onClick={startLearning}
+                disabled={selectedSet.words.length === 0}
+              >
+                Start learning <span aria-hidden="true">→</span>
+              </button>
             </div>
           )}
         </section>

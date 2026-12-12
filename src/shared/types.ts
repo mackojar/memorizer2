@@ -1,4 +1,6 @@
-export type WordStatus = "well-known" | "needs-practice" | "unknown";
+export const WORD_STATUSES = ["well-known", "needs-practice", "unknown"] as const;
+
+export type WordStatus = (typeof WORD_STATUSES)[number];
 
 export interface VocabularyWord {
   first: string;

@@ -8,7 +8,7 @@
     "dev:server": "tsx watch src/server/index.ts",
     "build": "tsc --noEmit && tsc -p tsconfig.server.json && vite build",
     "start": "node dist/server/index.js",
-    "test": "tsx --test src/server/csv.test.ts"
+    "test": "tsx --test src/server/csv.test.ts src/shared/study.test.ts"
   },
   "dependencies": {
     "csv-parse": "^6.1.0",
