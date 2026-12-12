@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { VocabularySet, WordStatus } from "../shared/types";
 import { getWordStatus, type StudyQueueItem } from "../shared/study";
+import { ThemeToggle } from "./ThemeToggle";
 
 export interface ProgressUpdate {
   wordIndex: number;
@@ -17,6 +18,8 @@ interface LearningScreenProps {
   direction: 0 | 1;
   queue: StudyQueueItem<VocabularySet["words"][number]>[];
   onFinish: (updates: ProgressUpdate[]) => Promise<void>;
+  isDarkTheme: boolean;
+  onToggleTheme: () => void;
 }
 
 export function LearningScreen({
@@ -24,6 +27,8 @@ export function LearningScreen({
   direction,
   queue,
   onFinish,
+  isDarkTheme,
+  onToggleTheme,
 }: LearningScreenProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [assessments, setAssessments] = useState<WordAssessment[]>(() =>
@@ -56,6 +61,9 @@ export function LearningScreen({
           : assessment,
       ),
     );
+    if (currentIndex < queue.length - 1) {
+      setCurrentIndex((index) => index + 1);
+    }
   }
 
   async function finish() {
@@ -86,9 +94,12 @@ export function LearningScreen({
           {String(currentIndex + 1).padStart(2, "0")} <span>/</span>{" "}
           {String(queue.length).padStart(2, "0")}
         </p>
-        <button className="finish-button" type="button" onClick={() => void finish()} disabled={isFinishing}>
-          {isFinishing ? "Saving…" : "Finish"}
-        </button>
+        <div className="study-topbar-actions">
+          <ThemeToggle isDark={isDarkTheme} onToggle={onToggleTheme} />
+          <button className="finish-button" type="button" onClick={() => void finish()} disabled={isFinishing}>
+            {isFinishing ? "Saving…" : "Finish"}
+          </button>
+        </div>
       </header>
 
       <section className="study-content" aria-label="Vocabulary practice">
@@ -134,11 +145,7 @@ export function LearningScreen({
             className="navigation-button next-button"
             type="button"
             onClick={() => setCurrentIndex((index) => index + 1)}
-            disabled={
-              currentAssessment.secondKnown === null ||
-              currentIndex === queue.length - 1 ||
-              isFinishing
-            }
+            disabled={currentIndex === queue.length - 1 || isFinishing}
           >
             Next <span aria-hidden="true">→</span>
           </button>

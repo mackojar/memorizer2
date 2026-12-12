@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { VocabularySet, VocabularySetSummary } from "../shared/types";
-import { createStudyQueue, type StudyQueueItem } from "../shared/study";
+import { createStudyQueue, getVocabularyStats, type StudyQueueItem } from "../shared/study";
 import { LearningScreen, type ProgressUpdate } from "./LearningScreen";
+import { ThemeToggle } from "./ThemeToggle";
 
 interface ActiveStudySession {
   set: VocabularySet;
@@ -10,6 +11,13 @@ interface ActiveStudySession {
 }
 
 export function App() {
+  const [themeMode, setThemeMode] = useState<"system" | "light" | "dark">(() => {
+    const savedTheme = window.localStorage.getItem("memorize-theme");
+    return savedTheme === "light" || savedTheme === "dark" ? savedTheme : "system";
+  });
+  const [systemPrefersDark, setSystemPrefersDark] = useState(
+    () => window.matchMedia("(prefers-color-scheme: dark)").matches,
+  );
   const [name, setName] = useState("");
   const [firstLanguage, setFirstLanguage] = useState("");
   const [secondLanguage, setSecondLanguage] = useState("");
@@ -20,6 +28,28 @@ export function App() {
   const [studySession, setStudySession] = useState<ActiveStudySession | null>(null);
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const isDarkTheme = themeMode === "dark" || (themeMode === "system" && systemPrefersDark);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    const updateSystemTheme = (event: MediaQueryListEvent) => setSystemPrefersDark(event.matches);
+    mediaQuery.addEventListener("change", updateSystemTheme);
+    return () => mediaQuery.removeEventListener("change", updateSystemTheme);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme =
+      themeMode === "system" ? (systemPrefersDark ? "dark" : "light") : themeMode;
+    if (themeMode === "system") {
+      window.localStorage.removeItem("memorize-theme");
+    } else {
+      window.localStorage.setItem("memorize-theme", themeMode);
+    }
+  }, [systemPrefersDark, themeMode]);
+
+  function toggleTheme() {
+    setThemeMode(isDarkTheme ? "light" : "dark");
+  }
 
   async function loadSets() {
     const response = await fetch("/api/sets");
@@ -86,10 +116,17 @@ export function App() {
 
   function startLearning() {
     if (!selectedSet) return;
+    const queue = createStudyQueue(
+      selectedSet.words,
+      10,
+      Math.random,
+      (word) => word.status !== "well-known",
+    );
+    if (queue.length === 0) return;
     setStudySession({
       set: selectedSet,
       direction: studyDirection,
-      queue: createStudyQueue(selectedSet.words),
+      queue,
     });
   }
 
@@ -106,6 +143,7 @@ export function App() {
       }
 
       const updatedSet = result as VocabularySet;
+      const stats = getVocabularyStats(updatedSet.words);
       setSelectedSet(updatedSet);
       setSets((currentSets) =>
         currentSets.map((set) =>
@@ -114,6 +152,7 @@ export function App() {
                 ...set,
                 languages: updatedSet.languages,
                 wordCount: updatedSet.words.length,
+                ...stats,
                 createdAt: updatedSet.createdAt,
               }
             : set,
@@ -123,6 +162,8 @@ export function App() {
     setStudySession(null);
   }
 
+  const selectedSetStats = selectedSet ? getVocabularyStats(selectedSet.words) : null;
+
   if (studySession) {
     return (
       <LearningScreen
@@ -130,6 +171,8 @@ export function App() {
         direction={studySession.direction}
         queue={studySession.queue}
         onFinish={finishLearning}
+        isDarkTheme={isDarkTheme}
+        onToggleTheme={toggleTheme}
       />
     );
   }
@@ -137,12 +180,15 @@ export function App() {
   return (
     <main className="page-shell">
       <header className="page-header">
-        <p className="eyebrow">MEMORIZE</p>
-        <h1>Your words, ready to learn.</h1>
-        <p className="intro">
-          Create a vocabulary set from a two-column CSV file. You choose the language for each
-          column.
-        </p>
+        <div>
+          <p className="eyebrow">MEMORIZE</p>
+          <h1>Your words, ready to learn.</h1>
+          <p className="intro">
+            Create a vocabulary set from a two-column CSV file. You choose the language for each
+            column.
+          </p>
+        </div>
+        <ThemeToggle isDark={isDarkTheme} onToggle={toggleTheme} />
       </header>
 
       <div className="content-grid">
@@ -243,13 +289,17 @@ export function App() {
                       <span className="word-count">{set.wordCount} words</span>
                     </span>
                     <span className="language-pair">{set.languages[0]} <span aria-hidden="true">↔</span> {set.languages[1]}</span>
+                    <span className="set-stats">
+                      <span className="known-stat">{set.wellKnownCount} known well</span>
+                      <span>{set.toLearnCount} to learn</span>
+                    </span>
                   </button>
                 </li>
               ))}
             </ul>
           )}
 
-          {selectedSet && (
+          {selectedSet && selectedSetStats && (
             <div className="word-preview">
               <div className="preview-heading">
                 <h3>{selectedSet.name}</h3>
@@ -280,9 +330,10 @@ export function App() {
                 className="primary-button start-learning-button"
                 type="button"
                 onClick={startLearning}
-                disabled={selectedSet.words.length === 0}
+                disabled={selectedSetStats.toLearnCount === 0}
               >
-                Start learning <span aria-hidden="true">→</span>
+                {selectedSetStats.toLearnCount === 0 ? "All words are well known" : "Start learning"}
+                {selectedSetStats.toLearnCount > 0 && <span aria-hidden="true">→</span>}
               </button>
             </div>
           )}

@@ -28,7 +28,9 @@ Sets are stored as individual JSON files in `data/sets` by default. Set `DATA_DI
 
 ## Learning
 
-Select a saved set, choose which language to see first, and start a session. Each session randomly selects up to ten words. Rate whether you know the prompt before its translation is shown, then rate it again after the reveal. A word becomes `well-known` only when both answers are positive; otherwise it becomes `needs-practice`. Incomplete answers leave the word's previous progress unchanged. Progress is saved when you finish the session.
+Select a saved set, choose which language to see first, and start a session. Each session randomly selects up to ten words that are not already `well-known`. Rate whether you know the prompt before its translation is shown, then rate it again after the reveal; confirming the second rating advances to the next word. Previous and next navigation can also be used to move freely through the session. A word becomes `well-known` only when both answers are positive; otherwise it becomes `needs-practice`. Incomplete answers leave the word's previous progress unchanged. Progress is saved when you finish the session. Set cards show counts of words known well and words to learn.
+
+The app follows the operating system's light/dark appearance by default. Use the theme switch to override it.
 
 ## Build and run
 

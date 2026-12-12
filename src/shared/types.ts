@@ -21,5 +21,7 @@ export interface VocabularySetSummary {
   name: string;
   languages: [string, string];
   wordCount: number;
+  wellKnownCount: number;
+  toLearnCount: number;
   createdAt: string;
 }

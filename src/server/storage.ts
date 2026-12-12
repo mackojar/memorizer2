@@ -7,6 +7,7 @@ import type {
   VocabularyWord,
   WordStatus,
 } from "../shared/types.js";
+import { getVocabularyStats } from "../shared/study.js";
 
 const setsDirectory = path.resolve(process.env.DATA_DIR ?? "data/sets");
 
@@ -93,11 +94,13 @@ export async function updateVocabularyProgress(
 }
 
 function summarizeSet(set: VocabularySet): VocabularySetSummary {
+  const stats = getVocabularyStats(set.words);
   return {
     id: set.id,
     name: set.name,
     languages: set.languages,
     wordCount: set.words.length,
+    ...stats,
     createdAt: set.createdAt,
   };
 }
