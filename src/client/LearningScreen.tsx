@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { LearningStatus, VocabularySet } from "../shared/types";
 import { getNextLearningStatus, type StudyQueueItem } from "../shared/study";
+import { getSpeechLocale } from "./speech.js";
 import { ThemeToggle } from "./ThemeToggle";
 
 export interface ProgressUpdate {
@@ -55,12 +56,50 @@ export function LearningScreen({
   );
   const [savingIndex, setSavingIndex] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const [speechError, setSpeechError] = useState("");
 
   const currentItem = studyQueue[currentIndex];
   const currentAssessment = assessments[currentIndex];
   const secondDirection = direction === 0 ? 1 : 0;
   const firstWord = direction === 0 ? currentItem.word.first : currentItem.word.second;
   const secondWord = direction === 0 ? currentItem.word.second : currentItem.word.first;
+  const firstLanguage = set.languages[direction];
+  const secondLanguage = set.languages[secondDirection];
+
+  useEffect(() => () => window.speechSynthesis?.cancel(), []);
+
+  function speakWord(word: string, language: string) {
+    setSpeechError("");
+    const locale = getSpeechLocale(language);
+    if (!locale) {
+      setSpeechError(
+        `Pronunciation for "${language}" is not configured. Choose a known language or enter a locale such as en-US.`,
+      );
+      return;
+    }
+    if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+      setSpeechError("Speech playback is not available in this browser.");
+      return;
+    }
+
+    try {
+      const utterance = new SpeechSynthesisUtterance(word);
+      utterance.lang = locale;
+      utterance.onerror = (event) => {
+        if (event.error !== "canceled" && event.error !== "interrupted") {
+          setSpeechError(`Could not play pronunciation in ${language}.`);
+        }
+      };
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utterance);
+    } catch (speechFailure) {
+      setSpeechError(
+        speechFailure instanceof Error
+          ? `Could not play pronunciation: ${speechFailure.message}`
+          : "Could not play pronunciation.",
+      );
+    }
+  }
 
   useEffect(() => {
     const scores = assessments.flatMap((assessment) =>
@@ -221,17 +260,38 @@ export function LearningScreen({
 
       <section className="study-content" aria-label="Vocabulary practice">
         <div className="study-word-card">
-          <p className="study-language">{set.languages[direction]}</p>
-          <h1>{firstWord}</h1>
+          <p className="study-language">{firstLanguage}</p>
+          <div className="study-word-audio">
+            <h1>{firstWord}</h1>
+            <button
+              className="word-audio-button"
+              type="button"
+              aria-label={`Listen to ${firstLanguage} pronunciation`}
+              onClick={() => speakWord(firstWord, firstLanguage)}
+            >
+              <span aria-hidden="true">♫</span> Listen
+            </button>
+          </div>
           {currentAssessment.firstKnown !== null && (
             <div className="study-translation">
-              <p className="study-language">{set.languages[secondDirection]}</p>
-              <p>{secondWord}</p>
+              <p className="study-language">{secondLanguage}</p>
+              <div className="translation-word-audio">
+                <p>{secondWord}</p>
+                <button
+                  className="word-audio-button"
+                  type="button"
+                  aria-label={`Listen to ${secondLanguage} pronunciation`}
+                  onClick={() => speakWord(secondWord, secondLanguage)}
+                >
+                  <span aria-hidden="true">♫</span> Listen
+                </button>
+              </div>
             </div>
           )}
         </div>
 
         <div className="study-assessment">
+          {speechError && <p className="study-error" role="alert">{speechError}</p>}
           {currentAssessment.status !== null ? (
             <>
               {isGroupComplete && (
