@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type {
   LearningDirection,
   VocabularySet,
@@ -11,6 +11,7 @@ import {
   getWordSelectionWeight,
   type StudyQueueItem,
 } from "../shared/study";
+import packageJson from "../../package.json";
 import { LearningScreen, type ProgressUpdate } from "./LearningScreen";
 import { LanguageCombobox } from "./LanguageCombobox";
 import { ThemeToggle } from "./ThemeToggle";
@@ -49,7 +50,16 @@ export function App() {
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [isSetActionPending, setIsSetActionPending] = useState(false);
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const createSetDialogRef = useRef<HTMLDialogElement>(null);
   const isDarkTheme = themeMode === "dark" || (themeMode === "system" && systemPrefersDark);
+
+  useEffect(() => {
+    const dialog = createSetDialogRef.current;
+    if (!dialog) return;
+    if (isCreateModalOpen && !dialog.open) dialog.showModal();
+    if (!isCreateModalOpen && dialog.open) dialog.close();
+  }, [isCreateModalOpen]);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
@@ -112,6 +122,7 @@ export function App() {
       setFirstLanguage("");
       setSecondLanguage("");
       setFile(null);
+      setIsCreateModalOpen(false);
       const fileInput = document.getElementById("csv-file") as HTMLInputElement | null;
       if (fileInput) fileInput.value = "";
     } catch (saveError) {
@@ -268,23 +279,53 @@ export function App() {
       <header className="page-header">
         <div>
           <p className="eyebrow">MEMORIZE</p>
-          <h1>Your words, ready to learn.</h1>
+          <h1>Your vocabulary sets.</h1>
           <p className="intro">
-            Create a vocabulary set from a two-column CSV file. You choose the language for each
-            column.
+            Choose a set to review your progress and start learning.
           </p>
         </div>
-        <ThemeToggle isDark={isDarkTheme} onToggle={toggleTheme} />
+        <div className="page-header-tools">
+          <p className="app-version">{packageJson.version}</p>
+          <div className="page-header-actions">
+            <button
+              className="add-set-button"
+              type="button"
+              onClick={() => {
+                setError("");
+                setIsCreateModalOpen(true);
+              }}
+            >
+              <span aria-hidden="true">+</span> Add set
+            </button>
+            <ThemeToggle isDark={isDarkTheme} onToggle={toggleTheme} />
+          </div>
+        </div>
       </header>
 
-      <div className="content-grid">
-        <section className="panel upload-panel" aria-labelledby="upload-heading">
-          <div className="section-heading">
-            <span className="step-number">01</span>
+      <dialog
+        ref={createSetDialogRef}
+        className="create-set-dialog"
+        aria-labelledby="create-set-heading"
+        onCancel={() => setIsCreateModalOpen(false)}
+        onClose={() => setIsCreateModalOpen(false)}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) setIsCreateModalOpen(false);
+        }}
+      >
+        <section className="panel create-set-panel">
+          <div className="create-set-dialog-heading">
             <div>
-              <h2 id="upload-heading">Create a set</h2>
+              <h2 id="create-set-heading">Add a vocabulary set</h2>
               <p>One word pair per row. No header row.</p>
             </div>
+            <button
+              className="dialog-close-button"
+              type="button"
+              aria-label="Close"
+              onClick={() => setIsCreateModalOpen(false)}
+            >
+              ×
+            </button>
           </div>
 
           <form onSubmit={handleSubmit}>
@@ -339,127 +380,126 @@ export function App() {
             </button>
           </form>
         </section>
+      </dialog>
 
-        <section className="panel sets-panel" aria-labelledby="sets-heading">
-          <div className="section-heading">
-            <span className="step-number">02</span>
-            <div>
-              <h2 id="sets-heading">Your sets</h2>
-              <p>{sets.length ? `${sets.length} saved` : "Saved on this device"}</p>
-            </div>
+      <section className="panel sets-panel" aria-labelledby="sets-heading">
+        <div className="section-heading">
+          <div>
+            <h2 id="sets-heading">Your sets</h2>
+            <p>{sets.length ? `${sets.length} saved` : "Saved on this device"}</p>
           </div>
+        </div>
+        {error && !isCreateModalOpen && <p className="error-message" role="alert">{error}</p>}
 
-          {sets.length === 0 ? (
-            <div className="empty-state">
-              <span className="empty-icon" aria-hidden="true">▤</span>
-              <p>Your vocabulary sets will appear here.</p>
+        {sets.length === 0 ? (
+          <div className="empty-state">
+            <span className="empty-icon" aria-hidden="true">▤</span>
+            <p>Your vocabulary sets will appear here.</p>
+          </div>
+        ) : (
+          <ul className="set-list">
+            {sets.map((set) => (
+              <li key={set.id}>
+                <button
+                  className={`set-card${selectedSet?.id === set.id ? " selected" : ""}`}
+                  type="button"
+                  onClick={() => {
+                    setStudyDirection(0);
+                    void showSet(set.id);
+                  }}
+                >
+                  <span className="set-card-top">
+                    <strong>{set.name}</strong>
+                    <span className="word-count">{set.wordCount} words</span>
+                  </span>
+                  <span className="language-pair">{set.languages[0]} <span aria-hidden="true">↔</span> {set.languages[1]}</span>
+                  <span className="set-stats">
+                    <span className="set-stats-row">
+                      <span className="set-stats-direction">
+                        {set.languages[0]} → {set.languages[1]}
+                      </span>
+                      <span className="set-stats-values">
+                        <span className="known-stat">
+                          {set.firstToSecondStats.wellKnownCount} known well
+                        </span>
+                        <span>{set.firstToSecondStats.toLearnCount} to learn</span>
+                      </span>
+                    </span>
+                    <span className="set-stats-row">
+                      <span className="set-stats-direction">
+                        {set.languages[1]} → {set.languages[0]}
+                      </span>
+                      <span className="set-stats-values">
+                        <span className="known-stat">
+                          {set.secondToFirstStats.wellKnownCount} known well
+                        </span>
+                        <span>{set.secondToFirstStats.toLearnCount} to learn</span>
+                      </span>
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {selectedSet && selectedSetStats && (
+          <div className="word-preview">
+            <div className="preview-heading">
+              <h3>{selectedSet.name}</h3>
+              <span>{selectedSet.words.length} words</span>
             </div>
-          ) : (
-            <ul className="set-list">
-              {sets.map((set) => (
-                <li key={set.id}>
-                  <button
-                    className={`set-card${selectedSet?.id === set.id ? " selected" : ""}`}
-                    type="button"
-                    onClick={() => {
-                      setStudyDirection(0);
-                      void showSet(set.id);
-                    }}
-                  >
-                    <span className="set-card-top">
-                      <strong>{set.name}</strong>
-                      <span className="word-count">{set.wordCount} words</span>
-                    </span>
-                    <span className="language-pair">{set.languages[0]} <span aria-hidden="true">↔</span> {set.languages[1]}</span>
-                    <span className="set-stats">
-                      <span className="set-stats-row">
-                        <span className="set-stats-direction">
-                          {set.languages[0]} → {set.languages[1]}
-                        </span>
-                        <span className="set-stats-values">
-                          <span className="known-stat">
-                            {set.firstToSecondStats.wellKnownCount} known well
-                          </span>
-                          <span>{set.firstToSecondStats.toLearnCount} to learn</span>
-                        </span>
-                      </span>
-                      <span className="set-stats-row">
-                        <span className="set-stats-direction">
-                          {set.languages[1]} → {set.languages[0]}
-                        </span>
-                        <span className="set-stats-values">
-                          <span className="known-stat">
-                            {set.secondToFirstStats.wellKnownCount} known well
-                          </span>
-                          <span>{set.secondToFirstStats.toLearnCount} to learn</span>
-                        </span>
-                      </span>
-                    </span>
-                  </button>
+            <ul>
+              {selectedSet.words.slice(0, 5).map((word, index) => (
+                <li key={`${word.first}-${index}`}>
+                  <span>{word.first}</span>
+                  <span>{word.second}</span>
                 </li>
               ))}
             </ul>
-          )}
-
-          {selectedSet && selectedSetStats && (
-            <div className="word-preview">
-              <div className="preview-heading">
-                <h3>{selectedSet.name}</h3>
-                <span>{selectedSet.words.length} words</span>
-              </div>
-              <ul>
-                {selectedSet.words.slice(0, 5).map((word, index) => (
-                  <li key={`${word.first}-${index}`}>
-                    <span>{word.first}</span>
-                    <span>{word.second}</span>
-                  </li>
-                ))}
-              </ul>
-              {selectedSet.words.length > 5 && (
-                <p className="more-words">and {selectedSet.words.length - 5} more…</p>
-              )}
-              <label className="direction-picker">
-                Show this language first
-                <select
-                  value={studyDirection}
-                  onChange={(event) => setStudyDirection(event.target.value === "1" ? 1 : 0)}
-                >
-                  <option value={0}>{selectedSet.languages[0]}</option>
-                  <option value={1}>{selectedSet.languages[1]}</option>
-                </select>
-              </label>
-              <button
-                className="primary-button start-learning-button"
-                type="button"
-                onClick={startLearning}
-                disabled={selectedSetStats.toLearnCount === 0}
+            {selectedSet.words.length > 5 && (
+              <p className="more-words">and {selectedSet.words.length - 5} more…</p>
+            )}
+            <label className="direction-picker">
+              Show this language first
+              <select
+                value={studyDirection}
+                onChange={(event) => setStudyDirection(event.target.value === "1" ? 1 : 0)}
               >
-                {selectedSetStats.toLearnCount === 0 ? "All words are well known" : "Start learning"}
-                {selectedSetStats.toLearnCount > 0 && <span aria-hidden="true">→</span>}
+                <option value={0}>{selectedSet.languages[0]}</option>
+                <option value={1}>{selectedSet.languages[1]}</option>
+              </select>
+            </label>
+            <button
+              className="primary-button start-learning-button"
+              type="button"
+              onClick={startLearning}
+              disabled={selectedSetStats.toLearnCount === 0}
+            >
+              {selectedSetStats.toLearnCount === 0 ? "All words are well known" : "Start learning"}
+              {selectedSetStats.toLearnCount > 0 && <span aria-hidden="true">→</span>}
+            </button>
+            <div className="set-actions">
+              <button
+                className="reset-set-button"
+                type="button"
+                onClick={() => void resetSelectedSetProgress()}
+                disabled={isSetActionPending}
+              >
+                Reset learning status
               </button>
-              <div className="set-actions">
-                <button
-                  className="reset-set-button"
-                  type="button"
-                  onClick={() => void resetSelectedSetProgress()}
-                  disabled={isSetActionPending}
-                >
-                  Reset learning status
-                </button>
-                <button
-                  className="remove-set-button"
-                  type="button"
-                  onClick={() => void removeSelectedSet()}
-                  disabled={isSetActionPending}
-                >
-                  Remove set
-                </button>
-              </div>
-              {error && <p className="error-message" role="alert">{error}</p>}
+              <button
+                className="remove-set-button"
+                type="button"
+                onClick={() => void removeSelectedSet()}
+                disabled={isSetActionPending}
+              >
+                Remove set
+              </button>
             </div>
-          )}
-        </section>
-      </div>
+          </div>
+        )}
+      </section>
       <footer>Built for curious minds.</footer>
     </main>
   );
