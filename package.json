@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": "^20.19.0 || >=22.12.0"
+    "node": ">=24"
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
@@ -12,8 +12,8 @@
     "build": "tsc --noEmit && tsc -p tsconfig.server.json && vite build",
     "start": "node dist/server/index.js",
     "test": "npm run test:node && npm run test:ui",
-    "test:node": "tsx --test src/server/app.test.ts src/server/csv.test.ts src/server/storage.test.ts src/shared/study.test.ts src/client/speech.test.ts",
-    "test:ui": "vitest run src/client/App.test.tsx src/client/LearningScreen.test.tsx"
+    "test:node": "tsx --test \"src/**/*.test.ts\"",
+    "test:ui": "vitest run src/client/*.test.tsx"
   },
   "dependencies": {
     "csv-parse": "^7.0.3",
