@@ -29,6 +29,7 @@ test("reads legacy scores as zero without migrating and stores new progress by d
   );
 
   const set = await storage.getVocabularySet(setId);
+  assert.deepEqual(set?.words.map(({ excluded }) => excluded), [false, false]);
   assert.deepEqual(
     set?.words.map(({ firstToSecondStatus, secondToFirstStatus }) => [
       firstToSecondStatus,
@@ -75,4 +76,22 @@ test("reads legacy scores as zero without migrating and stores new progress by d
     ],
     [0, 0],
   );
+  assert.equal(newSet.words[0].excluded, false);
+
+  const excludedSet = await storage.updateVocabularyProgress(newSet.id, [
+    { wordIndex: 0, direction: 0, status: 5 },
+  ]);
+  assert.equal(excludedSet?.words[0].excluded, true);
+  const savedSet = JSON.parse(
+    await readFile(path.join(dataDirectory, `${newSet.id}.json`), "utf8"),
+  );
+  assert.equal(savedSet.words[0].excluded, true);
+
+  const resetExcludedSet = await storage.resetVocabularyProgress(newSet.id);
+  assert.equal(resetExcludedSet?.words[0].excluded, true);
+  assert.equal(resetExcludedSet?.words[0].firstToSecondStatus, 0);
+
+  const editedSet = await storage.updateVocabularyWord(newSet.id, 0, "second", "zmienione");
+  assert.equal(editedSet?.words[0].second, "zmienione");
+  assert.equal(editedSet?.words[0].excluded, true);
 });

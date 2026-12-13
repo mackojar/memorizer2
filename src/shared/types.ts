@@ -6,6 +6,7 @@ export type LearningDirection = 0 | 1;
 export interface VocabularyWord {
   first: string;
   second: string;
+  excluded: boolean;
   firstToSecondStatus: LearningStatus;
   secondToFirstStatus: LearningStatus;
 }
@@ -25,6 +26,7 @@ export interface VocabularySetSummary {
   wordCount: number;
   firstToSecondStats: DirectionalVocabularyStats;
   secondToFirstStats: DirectionalVocabularyStats;
+  excludedCount: number;
   wellKnownCount: number;
   toLearnCount: number;
   createdAt: string;

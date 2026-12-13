@@ -7,17 +7,17 @@ interface LanguageComboboxProps {
 }
 
 const POPULAR_LANGUAGES = [
-  "English",
-  "Mandarin Chinese",
-  "Hindi",
-  "Spanish",
-  "French",
   "Arabic",
   "Bengali",
+  "English",
+  "French",
+  "Hindi",
+  "Mandarin Chinese",
+  "Polish",
   "Portuguese",
   "Russian",
+  "Spanish",
   "Urdu",
-  "Polish",
 ];
 
 export function LanguageCombobox({

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { LearningDirection, LearningStatus, VocabularySet } from "../shared/types";
 import {
   createNextStudyRound,
@@ -45,6 +45,11 @@ interface LearningScreenProps {
   direction: LearningDirection;
   queue: StudyQueueItem<VocabularySet["words"][number]>[];
   onWordRated: (update: ProgressUpdate) => Promise<void>;
+  onWordEdited: (
+    wordIndex: number,
+    field: "first" | "second",
+    value: string,
+  ) => Promise<VocabularySet>;
   onNewSeries: () => StudyQueueItem<VocabularySet["words"][number]>[];
   onFinish: () => void;
   isDarkTheme: boolean;
@@ -56,6 +61,7 @@ export function LearningScreen({
   direction,
   queue,
   onWordRated,
+  onWordEdited,
   onNewSeries,
   onFinish,
   isDarkTheme,
@@ -75,6 +81,9 @@ export function LearningScreen({
   const [voiceError, setVoiceError] = useState("");
   const [isVoiceMode, setIsVoiceMode] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const [editingField, setEditingField] = useState<"first" | "second" | null>(null);
+  const [editedDescription, setEditedDescription] = useState("");
+  const [isSavingWord, setIsSavingWord] = useState(false);
   const recognitionRef = useRef<SpeechRecognizer | null>(null);
 
   const currentItem = studyQueue[currentIndex];
@@ -82,6 +91,8 @@ export function LearningScreen({
   const secondDirection = direction === 0 ? 1 : 0;
   const firstWord = direction === 0 ? currentItem.word.first : currentItem.word.second;
   const secondWord = direction === 0 ? currentItem.word.second : currentItem.word.first;
+  const firstWordField = direction === 0 ? "first" : "second";
+  const secondWordField = direction === 0 ? "second" : "first";
   const firstLanguage = set.languages[direction];
   const secondLanguage = set.languages[secondDirection];
   const currentStatus = getWordLearningStatus(currentItem.word, direction);
@@ -194,6 +205,37 @@ export function LearningScreen({
       setError(saveError instanceof Error ? saveError.message : "Could not save your progress.");
     } finally {
       setSavingIndex(null);
+    }
+  }
+
+  async function saveEditedWord(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (editingField === null) return;
+    const value = editedDescription.trim();
+    if (!value) {
+      setError("The word cannot be empty.");
+      return;
+    }
+    setError("");
+    setIsSavingWord(true);
+    try {
+      const updatedSet = await onWordEdited(
+        currentItem.index,
+        editingField,
+        value,
+      );
+      setStudyQueue((currentQueue) =>
+        currentQueue.map((item) =>
+          item.index === currentItem.index
+            ? { ...item, word: updatedSet.words[currentItem.index] }
+            : item,
+        ),
+      );
+      setEditingField(null);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Could not save this word.");
+    } finally {
+      setIsSavingWord(false);
     }
   }
 
@@ -381,7 +423,7 @@ export function LearningScreen({
   }
 
   function startNewSeries() {
-    if (savingIndex !== null) return;
+    if (savingIndex !== null || isSavingWord || editingField !== null) return;
 
     const unsavedIndex = assessments.findIndex(
       (assessment) => assessment.status !== null && !assessment.saved,
@@ -412,7 +454,7 @@ export function LearningScreen({
   }
 
   function finish() {
-    if (savingIndex !== null) return;
+    if (savingIndex !== null || isSavingWord || editingField !== null) return;
     const unsavedIndex = assessments.findIndex(
       (assessment) => assessment.status !== null && !assessment.saved,
     );
@@ -439,6 +481,8 @@ export function LearningScreen({
             onClick={startNewSeries}
             disabled={
               savingIndex !== null ||
+              isSavingWord ||
+              editingField !== null ||
               assessments.some((assessment) => assessment.status !== null && !assessment.saved)
             }
           >
@@ -463,7 +507,7 @@ export function LearningScreen({
             className="finish-button"
             type="button"
             onClick={finish}
-            disabled={savingIndex !== null}
+            disabled={savingIndex !== null || isSavingWord || editingField !== null}
           >
             Finish
           </button>
@@ -473,33 +517,107 @@ export function LearningScreen({
       <section className="study-content" aria-label="Vocabulary practice">
         <div className="study-word-card">
           <p className="study-language">{firstLanguage}</p>
-          <div className="study-word-audio">
-            <h1>{firstWord}</h1>
-            <button
-              className="word-audio-button"
-              type="button"
-              aria-label={`Listen to ${firstLanguage} pronunciation`}
-              disabled={isListening}
-              onClick={() => speakWord(firstWord, firstLanguage)}
-            >
-              <span aria-hidden="true">♫</span> Listen
-            </button>
-          </div>
-          {currentAssessment.firstKnown !== null && (
-            <div className="study-translation">
-              <p className="study-language">{secondLanguage}</p>
-              <div className="translation-word-audio">
-                <p>{secondWord}</p>
+          {editingField === firstWordField ? (
+            <form className="translation-edit-form word-prompt-edit-form" onSubmit={saveEditedWord}>
+              <input
+                autoFocus
+                aria-label={`Edit ${firstLanguage} word`}
+                value={editedDescription}
+                onChange={(event) => setEditedDescription(event.target.value)}
+                disabled={isSavingWord}
+              />
+              <div className="translation-edit-actions">
+                <button className="word-audio-button" type="submit" disabled={isSavingWord}>
+                  {isSavingWord ? "Saving…" : "Save"}
+                </button>
                 <button
                   className="word-audio-button"
                   type="button"
-                  aria-label={`Listen to ${secondLanguage} pronunciation`}
-                  disabled={isListening}
-                  onClick={() => speakWord(secondWord, secondLanguage)}
+                  onClick={() => setEditingField(null)}
+                  disabled={isSavingWord}
                 >
-                  <span aria-hidden="true">♫</span> Listen
+                  Cancel
                 </button>
               </div>
+            </form>
+          ) : (
+            <div className="study-word-audio">
+              <h1>{firstWord}</h1>
+              <button
+                className="word-audio-button"
+                type="button"
+                aria-label={`Listen to ${firstLanguage} pronunciation`}
+                disabled={isListening || editingField !== null}
+                onClick={() => speakWord(firstWord, firstLanguage)}
+              >
+                <span aria-hidden="true">♫</span> Listen
+              </button>
+              <button
+                className="edit-word-button"
+                type="button"
+                onClick={() => {
+                  setEditedDescription(firstWord);
+                  setEditingField(firstWordField);
+                  setError("");
+                }}
+              >
+                Edit
+              </button>
+            </div>
+          )}
+          {currentAssessment.firstKnown !== null && (
+            <div className="study-translation">
+              <p className="study-language">{secondLanguage}</p>
+              {editingField === secondWordField ? (
+                <form className="translation-edit-form" onSubmit={saveEditedWord}>
+                  <input
+                    autoFocus
+                    aria-label={`Edit ${secondLanguage} translation`}
+                    value={editedDescription}
+                    onChange={(event) => setEditedDescription(event.target.value)}
+                    disabled={isSavingWord}
+                  />
+                  <div className="translation-edit-actions">
+                    <button className="word-audio-button" type="submit" disabled={isSavingWord}>
+                      {isSavingWord ? "Saving…" : "Save"}
+                    </button>
+                    <button
+                      className="word-audio-button"
+                      type="button"
+                      onClick={() => setEditingField(null)}
+                      disabled={isSavingWord}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  <div className="translation-word-audio">
+                    <p>{secondWord}</p>
+                    <button
+                      className="word-audio-button"
+                      type="button"
+                      aria-label={`Listen to ${secondLanguage} pronunciation`}
+                      disabled={isListening || editingField !== null}
+                      onClick={() => speakWord(secondWord, secondLanguage)}
+                    >
+                      <span aria-hidden="true">♫</span> Listen
+                    </button>
+                  </div>
+                  <button
+                    className="edit-word-button"
+                    type="button"
+                    onClick={() => {
+                      setEditedDescription(secondWord);
+                      setEditingField(secondWordField);
+                      setError("");
+                    }}
+                  >
+                    Edit
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -564,7 +682,7 @@ export function LearningScreen({
                 <button
                   className="answer-button voice-answer-button"
                   type="button"
-                  disabled={savingIndex !== null}
+                  disabled={savingIndex !== null || isSavingWord || editingField !== null}
                   onClick={isListening ? cancelVoiceRecognition : startVoiceRecognition}
                 >
                   {isListening ? "Cancel listening" : "Speak answer"}
@@ -572,7 +690,7 @@ export function LearningScreen({
                 <button
                   className="answer-button unsure-button voice-answer-button"
                   type="button"
-                  disabled={savingIndex !== null}
+                  disabled={savingIndex !== null || isSavingWord || editingField !== null}
                   onClick={answerUnknown}
                 >
                   I don’t know
@@ -587,12 +705,20 @@ export function LearningScreen({
           ) : currentAssessment.firstKnown === null ? (
             <>
               <h2>Do you know this word?</h2>
-              <AssessmentButtons value={null} disabled={savingIndex !== null} onSelect={answerFirst} />
+              <AssessmentButtons
+                value={null}
+                disabled={savingIndex !== null || isSavingWord || editingField !== null}
+                onSelect={answerFirst}
+              />
             </>
           ) : (
             <>
               <h2>Did you know the meaning?</h2>
-              <AssessmentButtons value={null} disabled={savingIndex !== null} onSelect={answerSecond} />
+              <AssessmentButtons
+                value={null}
+                disabled={savingIndex !== null || isSavingWord || editingField !== null}
+                onSelect={answerSecond}
+              />
             </>
           )}
         </div>
@@ -607,7 +733,7 @@ export function LearningScreen({
               cancelVoiceRecognition();
               setCurrentIndex((index) => index - 1);
             }}
-            disabled={currentIndex === 0}
+            disabled={currentIndex === 0 || isSavingWord || editingField !== null}
           >
             <span aria-hidden="true">←</span> Previous
           </button>
@@ -623,6 +749,8 @@ export function LearningScreen({
               }
             }}
             disabled={
+              isSavingWord ||
+              editingField !== null ||
               currentIndex === studyQueue.length - 1 &&
               (isGroupComplete || !isRoundComplete)
             }

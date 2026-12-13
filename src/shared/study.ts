@@ -62,25 +62,37 @@ export function getWordSelectionWeight(status: LearningStatus): number {
 
 export function getVocabularyStats(words: readonly VocabularyWord[]) {
   const firstToSecondWellKnownCount = words.filter(
-    (word) => word.firstToSecondStatus === 5,
+    (word) => !word.excluded && word.firstToSecondStatus === 5,
   ).length;
   const secondToFirstWellKnownCount = words.filter(
-    (word) => word.secondToFirstStatus === 5,
+    (word) => !word.excluded && word.secondToFirstStatus === 5,
   ).length;
   const wellKnownCount = words.filter(
-    (word) => word.firstToSecondStatus === 5 && word.secondToFirstStatus === 5,
+    (word) =>
+      !word.excluded &&
+      word.firstToSecondStatus === 5 &&
+      word.secondToFirstStatus === 5,
   ).length;
   return {
+    excludedCount: words.filter((word) => word.excluded).length,
     firstToSecondStats: {
       wellKnownCount: firstToSecondWellKnownCount,
-      toLearnCount: words.length - firstToSecondWellKnownCount,
+      toLearnCount: words.filter(
+        (word) => !word.excluded && word.firstToSecondStatus !== 5,
+      ).length,
     },
     secondToFirstStats: {
       wellKnownCount: secondToFirstWellKnownCount,
-      toLearnCount: words.length - secondToFirstWellKnownCount,
+      toLearnCount: words.filter(
+        (word) => !word.excluded && word.secondToFirstStatus !== 5,
+      ).length,
     },
     wellKnownCount,
-    toLearnCount: words.length - wellKnownCount,
+    toLearnCount: words.filter(
+      (word) =>
+        !word.excluded &&
+        !(word.firstToSecondStatus === 5 && word.secondToFirstStatus === 5),
+    ).length,
   };
 }
 

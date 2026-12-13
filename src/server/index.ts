@@ -7,6 +7,7 @@ import {
   listVocabularySets,
   resetVocabularyProgress,
   updateVocabularyProgress,
+  updateVocabularyWord,
 } from "./storage.js";
 import { CsvValidationError, parseVocabularyCsv } from "./csv.js";
 import {
@@ -123,6 +124,40 @@ app.put("/api/sets/:id/progress", async (request, response, next) => {
   }
 });
 
+app.put("/api/sets/:id/words/:wordIndex", async (request, response, next) => {
+  const body: unknown = request.body;
+  if (!isVocabularyWordEditRequest(body)) {
+    response.status(400).json({ error: "Provide a valid vocabulary word edit." });
+    return;
+  }
+
+  const wordIndex = Number(request.params.wordIndex);
+  if (!Number.isSafeInteger(wordIndex) || wordIndex < 0) {
+    response.status(400).json({ error: "A word index is outside this vocabulary set." });
+    return;
+  }
+
+  try {
+    const updatedSet = await updateVocabularyWord(
+      request.params.id,
+      wordIndex,
+      body.field,
+      body.value.trim(),
+    );
+    if (!updatedSet) {
+      response.status(404).json({ error: "Vocabulary set not found." });
+      return;
+    }
+    response.json(updatedSet);
+  } catch (error) {
+    if (error instanceof RangeError) {
+      response.status(400).json({ error: "A word index is outside this vocabulary set." });
+      return;
+    }
+    next(error);
+  }
+});
+
 app.use("/api", (_request, response) => {
   response.status(404).json({ error: "API endpoint not found." });
 });
@@ -181,6 +216,18 @@ function isProgressUpdateRequest(
         LEARNING_STATUSES.some((allowedStatus) => allowedStatus === status)
       );
     })
+  );
+}
+
+function isVocabularyWordEditRequest(
+  value: unknown,
+): value is { field: "first" | "second"; value: string } {
+  if (typeof value !== "object" || value === null) return false;
+  const request = value as Record<string, unknown>;
+  return (
+    (request.field === "first" || request.field === "second") &&
+    typeof request.value === "string" &&
+    request.value.trim().length > 0
   );
 }
 

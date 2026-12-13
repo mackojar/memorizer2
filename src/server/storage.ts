@@ -48,6 +48,7 @@ export async function createVocabularySet(input: {
   const words: VocabularyWord[] = input.words.map(([first, second]) => ({
     first,
     second,
+    excluded: false,
     firstToSecondStatus: 0,
     secondToFirstStatus: 0,
   }));
@@ -79,13 +80,19 @@ export async function updateVocabularyProgress(
   if (!set) return null;
 
   for (const { wordIndex, direction, status } of updates) {
-    if (wordIndex < 0 || wordIndex >= set.words.length) {
+    if (!Number.isSafeInteger(wordIndex) || wordIndex < 0 || wordIndex >= set.words.length) {
       throw new RangeError(`Word index ${wordIndex} is outside this vocabulary set.`);
     }
+    const word = set.words[wordIndex];
+    const previousStatus =
+      direction === 0 ? word.firstToSecondStatus : word.secondToFirstStatus;
+    if (previousStatus === 0 && status === 5) {
+      word.excluded = true;
+    }
     if (direction === 0) {
-      set.words[wordIndex].firstToSecondStatus = status;
+      word.firstToSecondStatus = status;
     } else {
-      set.words[wordIndex].secondToFirstStatus = status;
+      word.secondToFirstStatus = status;
     }
   }
 
@@ -100,6 +107,22 @@ export async function resetVocabularyProgress(id: string): Promise<VocabularySet
     word.firstToSecondStatus = 0;
     word.secondToFirstStatus = 0;
   }
+  await writeVocabularySet(set);
+  return set;
+}
+
+export async function updateVocabularyWord(
+  id: string,
+  wordIndex: number,
+  field: "first" | "second",
+  value: string,
+): Promise<VocabularySet | null> {
+  const set = await getVocabularySet(id);
+  if (!set) return null;
+  if (!Number.isSafeInteger(wordIndex) || wordIndex < 0 || wordIndex >= set.words.length) {
+    throw new RangeError(`Word index ${wordIndex} is outside this vocabulary set.`);
+  }
+  set.words[wordIndex][field] = value;
   await writeVocabularySet(set);
   return set;
 }
@@ -134,6 +157,7 @@ async function readVocabularySet(filePath: string): Promise<VocabularySet> {
     words: Array<{
       first: string;
       second: string;
+      excluded?: unknown;
       firstToSecondStatus?: unknown;
       secondToFirstStatus?: unknown;
     }>;
@@ -142,6 +166,9 @@ async function readVocabularySet(filePath: string): Promise<VocabularySet> {
     return {
       first: word.first,
       second: word.second,
+      excluded: Object.hasOwn(word, "excluded")
+        ? normalizeExcluded(word.excluded)
+        : false,
       firstToSecondStatus: Object.hasOwn(word, "firstToSecondStatus")
         ? normalizeLearningStatus(word.firstToSecondStatus)
         : 0,
@@ -151,6 +178,13 @@ async function readVocabularySet(filePath: string): Promise<VocabularySet> {
     };
   });
   return { ...storedSet, words };
+}
+
+function normalizeExcluded(excluded: unknown): boolean {
+  if (typeof excluded !== "boolean") {
+    throw new Error(`Unsupported vocabulary exclusion flag: ${String(excluded)}`);
+  }
+  return excluded;
 }
 
 async function writeVocabularySet(set: VocabularySet): Promise<void> {

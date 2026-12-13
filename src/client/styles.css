@@ -560,6 +560,11 @@ input::placeholder {
   color: #527842;
 }
 
+.set-stats .excluded-stat {
+  background: #f0eef2;
+  color: #685c70;
+}
+
 .word-preview {
   margin-top: 20px;
   padding-top: 18px;
@@ -796,6 +801,10 @@ footer {
   min-width: 0;
 }
 
+.study-word-audio .edit-word-button {
+  margin-top: 0;
+}
+
 .word-audio-button {
   display: inline-flex;
   min-height: 34px;
@@ -850,6 +859,47 @@ footer {
 
 .translation-word-audio .word-audio-button {
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.edit-word-button {
+  margin-top: 12px;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  color: #687067;
+  cursor: pointer;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.translation-edit-form {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+
+.translation-edit-form input {
+  width: min(100%, 420px);
+  min-height: 46px;
+  padding: 8px 12px;
+  border: 1px solid #dfe4da;
+  border-radius: 9px;
+  background: #fff;
+  color: #202820;
+  font-size: clamp(20px, 4vw, 28px);
+  text-align: center;
+}
+
+.translation-edit-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.translation-edit-form input:focus-visible {
+  outline: 3px solid rgba(119, 151, 102, 0.3);
+  outline-offset: 2px;
 }
 
 .study-assessment {
@@ -1190,6 +1240,12 @@ footer {
   color: #b5d3a6;
 }
 
+:root[data-theme="dark"] .set-stats .excluded-stat {
+  border-color: #51475a;
+  background: #302b34;
+  color: #d0c3d7;
+}
+
 :root[data-theme="dark"] .word-preview,
 :root[data-theme="dark"] .word-preview li,
 :root[data-theme="dark"] .study-translation {
@@ -1202,6 +1258,16 @@ footer {
 
 :root[data-theme="dark"] .study-translation p:last-child {
   color: #a6c596;
+}
+
+:root[data-theme="dark"] .translation-edit-form input {
+  border-color: #465441;
+  background: #202820;
+  color: #e7ece5;
+}
+
+:root[data-theme="dark"] .edit-word-button {
+  color: #a7b1a4;
 }
 
 :root[data-theme="dark"] .word-audio-button {

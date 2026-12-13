@@ -27,7 +27,8 @@ function createLearningQueue(set: VocabularySet, direction: LearningDirection) {
     set.words,
     10,
     Math.random,
-    (word) => getWordSelectionWeight(getWordLearningStatus(word, direction)),
+    (word) =>
+      word.excluded ? 0 : getWordSelectionWeight(getWordLearningStatus(word, direction)),
   );
 }
 
@@ -204,6 +205,29 @@ export function App() {
     updateSetInView(result as VocabularySet);
   }
 
+  async function saveWordEdit(
+    wordIndex: number,
+    field: "first" | "second",
+    value: string,
+  ): Promise<VocabularySet> {
+    if (!studySession) throw new Error("The learning session has ended.");
+    const response = await fetch(
+      `/api/sets/${encodeURIComponent(studySession.set.id)}/words/${wordIndex}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ field, value }),
+      },
+    );
+    const result = (await response.json()) as VocabularySet | { error: string };
+    if (!response.ok) {
+      throw new Error("error" in result ? result.error : "Could not save this word.");
+    }
+    const updatedSet = result as VocabularySet;
+    updateSetInView(updatedSet);
+    return updatedSet;
+  }
+
   function finishLearning() {
     setStudySession(null);
   }
@@ -266,6 +290,7 @@ export function App() {
         direction={studySession.direction}
         queue={studySession.queue}
         onWordRated={saveWordProgress}
+        onWordEdited={saveWordEdit}
         onNewSeries={getNewStudyQueue}
         onFinish={finishLearning}
         isDarkTheme={isDarkTheme}
@@ -436,6 +461,12 @@ export function App() {
                         <span>{set.secondToFirstStats.toLearnCount} to learn</span>
                       </span>
                     </span>
+                    <span className="set-stats-row">
+                      <span className="set-stats-direction">Well known</span>
+                      <span className="set-stats-values">
+                        <span className="excluded-stat">{set.excludedCount}</span>
+                      </span>
+                    </span>
                   </span>
                 </button>
               </li>
@@ -476,7 +507,11 @@ export function App() {
               onClick={startLearning}
               disabled={selectedSetStats.toLearnCount === 0}
             >
-              {selectedSetStats.toLearnCount === 0 ? "All words are well known" : "Start learning"}
+              {selectedSetStats.toLearnCount === 0
+                ? selectedSetStats.excludedCount > 0
+                  ? "Nothing left to learn"
+                  : "All words are well known"
+                : "Start learning"}
               {selectedSetStats.toLearnCount > 0 && <span aria-hidden="true">→</span>}
             </button>
             <div className="set-actions">

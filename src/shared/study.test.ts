@@ -40,6 +40,7 @@ test("removes words that reach status five from the next round", () => {
       word: {
         first: "learned",
         second: "nauczone",
+        excluded: false,
         firstToSecondStatus: 4,
         secondToFirstStatus: 2,
       },
@@ -49,6 +50,7 @@ test("removes words that reach status five from the next round", () => {
       word: {
         first: "still learning",
         second: "nadal do nauki",
+        excluded: false,
         firstToSecondStatus: 3,
         secondToFirstStatus: 1,
       },
@@ -61,6 +63,7 @@ test("removes words that reach status five from the next round", () => {
       word: {
         first: "still learning",
         second: "nadal do nauki",
+        excluded: false,
         firstToSecondStatus: 4,
         secondToFirstStatus: 1,
       },
@@ -75,12 +78,14 @@ test("reads and selects learning status independently by direction", () => {
     {
       first: "forward mastered",
       second: "reverse to learn",
+      excluded: false,
       firstToSecondStatus: 5,
       secondToFirstStatus: 1,
     },
     {
       first: "forward to learn",
       second: "reverse mastered",
+      excluded: false,
       firstToSecondStatus: 2,
       secondToFirstStatus: 5,
     },
@@ -104,10 +109,10 @@ test("reads and selects learning status independently by direction", () => {
 
 test("weights lower-status words more heavily and excludes well-known words", () => {
   const words = [
-    { first: "well-known", second: "", firstToSecondStatus: 5 as const, secondToFirstStatus: 5 as const },
-    { first: "low", second: "", firstToSecondStatus: 1 as const, secondToFirstStatus: 1 as const },
-    { first: "new", second: "", firstToSecondStatus: 0 as const, secondToFirstStatus: 0 as const },
-    { first: "nearly-known", second: "", firstToSecondStatus: 4 as const, secondToFirstStatus: 4 as const },
+    { first: "well-known", second: "", excluded: false, firstToSecondStatus: 5 as const, secondToFirstStatus: 5 as const },
+    { first: "low", second: "", excluded: false, firstToSecondStatus: 1 as const, secondToFirstStatus: 1 as const },
+    { first: "new", second: "", excluded: false, firstToSecondStatus: 0 as const, secondToFirstStatus: 0 as const },
+    { first: "nearly-known", second: "", excluded: false, firstToSecondStatus: 4 as const, secondToFirstStatus: 4 as const },
   ];
   const queue = createStudyQueue(words, 10, () =>
     0, (word) => getWordSelectionWeight(word.firstToSecondStatus));
@@ -126,6 +131,15 @@ test("weights lower-status words more heavily and excludes well-known words", ()
   assert.equal(higherStatusPick[0].word.first, "nearly-known");
   assert.deepEqual(createStudyQueue([words[0]], 10, () => 0, (word) =>
     getWordSelectionWeight(word.firstToSecondStatus)), []);
+  assert.deepEqual(
+    createStudyQueue(
+      [{ ...words[2], excluded: true }],
+      10,
+      () => 0,
+      (word) => word.excluded ? 0 : getWordSelectionWeight(word.firstToSecondStatus),
+    ),
+    [],
+  );
 });
 
 test("moves learning status from the default, with a minimum of one and maximum of five", () => {
@@ -149,15 +163,17 @@ test("migrates the previous string-based learning statuses", () => {
 test("counts mastery separately for each learning direction", () => {
   assert.deepEqual(
     getVocabularyStats([
-      { first: "one", second: "uno", firstToSecondStatus: 5, secondToFirstStatus: 5 },
-      { first: "two", second: "dos", firstToSecondStatus: 5, secondToFirstStatus: 1 },
-      { first: "three", second: "tres", firstToSecondStatus: 0, secondToFirstStatus: 0 },
+      { first: "one", second: "uno", excluded: false, firstToSecondStatus: 5, secondToFirstStatus: 5 },
+      { first: "two", second: "dos", excluded: false, firstToSecondStatus: 5, secondToFirstStatus: 1 },
+      { first: "three", second: "tres", excluded: true, firstToSecondStatus: 0, secondToFirstStatus: 0 },
+      { first: "four", second: "cuatro", excluded: true, firstToSecondStatus: 5, secondToFirstStatus: 5 },
     ]),
     {
-      firstToSecondStats: { wellKnownCount: 2, toLearnCount: 1 },
-      secondToFirstStats: { wellKnownCount: 1, toLearnCount: 2 },
+      excludedCount: 2,
+      firstToSecondStats: { wellKnownCount: 2, toLearnCount: 0 },
+      secondToFirstStats: { wellKnownCount: 1, toLearnCount: 1 },
       wellKnownCount: 1,
-      toLearnCount: 2,
+      toLearnCount: 1,
     },
   );
 });
