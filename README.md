@@ -45,6 +45,10 @@ npm start
 
 The production server serves the built app and API on port 3001 by default. Set `PORT` to change the port.
 
+## Tests
+
+Run all backend and UI tests with `npm test`. The suites can also be run separately with `npm run test:node` or `npm run test:ui`. The UI suite uses Vitest 5 and requires Node 22.12, 24, or 26+.
+
 ## Install on Raspberry Pi OS
 
 Clone this project onto the Pi and install Node.js 20.19+ (20.x only) or 22.12+. Run the installer as your normal user (not with `sudo`), passing the release version to install:
