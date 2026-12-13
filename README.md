@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Node.js 20 or newer
+- Node.js 20.19+ (20.x only) or 22.12+
 - npm
 
 ## Run locally
@@ -47,15 +47,15 @@ The production server serves the built app and API on port 3001 by default. Set 
 
 ## Install on Raspberry Pi OS
 
-Clone this project onto the Pi, install Node.js 20 or newer, then run the installer as your normal user (not with `sudo`):
+Clone this project onto the Pi and install Node.js 20.19+ (20.x only) or 22.12+. Run the installer as your normal user (not with `sudo`), passing the release version to install:
 
 ```sh
-bash scripts/install-systemd.sh
+bash scripts/install-systemd.sh 1.0.1
 ```
 
-The script installs dependencies, builds the app, and creates and starts a `memorize` systemd service. The UI and API are served together on port 3001. Vocabulary sets remain in `data/sets` in the project directory.
+The installer downloads the matching release archive from GitHub, installs production dependencies, and creates or restarts the `memorize` systemd service; it does not build from source. Use `v1.0.1` instead if you prefer to include the tag prefix. The UI and API are served together on port 3001. Vocabulary sets remain in `data/sets` in the project directory.
 
-Check the service with `sudo systemctl status memorize` and follow logs with `sudo journalctl -u memorize -f`. After pulling updates, run `npm ci && npm run build && sudo systemctl restart memorize`.
+Check the service with `sudo systemctl status memorize` and follow logs with `sudo journalctl -u memorize -f`. To install another release, rerun the installer with that version, for example `bash scripts/install-systemd.sh 1.0.2`.
 
 This app has no authentication; keep it on a trusted private network and do not expose port 3001 directly to the internet.
 

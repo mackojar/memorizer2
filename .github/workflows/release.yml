@@ -8,13 +8,13 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24 }
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 26 }
       - run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version
       - run: npm ci
       - run: npm run build
-      - run: tar czf "memorizer-${GITHUB_REF_NAME}.tar.gz" dist server.js package.json package-lock.json
-      - uses: softprops/action-gh-release@v2
+      - run: tar czf "memorizer-${GITHUB_REF_NAME}.tar.gz" dist package.json package-lock.json
+      - uses: softprops/action-gh-release@v3
         with:
           files: memorizer-*.tar.gz
