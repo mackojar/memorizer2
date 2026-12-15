@@ -62,11 +62,3 @@ The installer downloads the matching release archive from GitHub, installs produ
 Check the service with `sudo systemctl status memorize` and follow logs with `sudo journalctl -u memorize -f`. To install another release, rerun the installer with that version, for example `bash scripts/install-systemd.sh 1.0.2`.
 
 This app has no authentication; keep it on a trusted private network and do not expose port 3001 directly to the internet.
-
-## Prepare words from Oxford list
-
-```sh
-awk '{print $1}' <file>
-```
-
-Ask Claude: Add polish translation after coma. Add 1-3 common polish translations separated by semicolon
