@@ -3,12 +3,16 @@ import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
   LearningDirection,
-  LearningStatus,
   VocabularySet,
+  VocabularySetDetails,
   VocabularySetSummary,
   VocabularyWord,
 } from "../shared/types.js";
-import { getVocabularyStats, normalizeLearningStatus } from "../shared/study.js";
+import {
+  getNextLearningStatus,
+  getVocabularyStats,
+  normalizeLearningStatus,
+} from "../shared/study.js";
 
 const setsDirectory = path.resolve(process.env.DATA_DIR ?? "data/sets");
 
@@ -37,6 +41,23 @@ export async function getVocabularySet(id: string): Promise<VocabularySet | null
     }
     throw error;
   }
+}
+
+export async function getVocabularySetDetails(
+  id: string,
+): Promise<VocabularySetDetails | null> {
+  const set = await getVocabularySet(id);
+  if (!set) return null;
+  const stats = getVocabularyStats(set.words);
+  return {
+    id: set.id,
+    name: set.name,
+    languages: set.languages,
+    wordCount: set.words.length,
+    sampleWords: set.words.slice(0, 5),
+    ...stats,
+    createdAt: set.createdAt,
+  };
 }
 
 export async function createVocabularySet(input: {
@@ -68,36 +89,34 @@ export async function createVocabularySet(input: {
   return set;
 }
 
-export async function updateVocabularyProgress(
+export async function updateVocabularyWordProgress(
   id: string,
-  updates: Array<{
-    wordIndex: number;
-    direction: LearningDirection;
-    status: LearningStatus;
-  }>,
-): Promise<VocabularySet | null> {
+  wordIndex: number,
+  direction: LearningDirection,
+  known: boolean,
+): Promise<VocabularyWord | null> {
   const set = await getVocabularySet(id);
   if (!set) return null;
 
-  for (const { wordIndex, direction, status } of updates) {
-    if (!Number.isSafeInteger(wordIndex) || wordIndex < 0 || wordIndex >= set.words.length) {
-      throw new RangeError(`Word index ${wordIndex} is outside this vocabulary set.`);
-    }
-    const word = set.words[wordIndex];
-    const previousStatus =
-      direction === 0 ? word.firstToSecondStatus : word.secondToFirstStatus;
-    if (previousStatus === 0 && status === 5) {
-      word.excluded = true;
-    }
-    if (direction === 0) {
-      word.firstToSecondStatus = status;
-    } else {
-      word.secondToFirstStatus = status;
-    }
+  if (!Number.isSafeInteger(wordIndex) || wordIndex < 0 || wordIndex >= set.words.length) {
+    throw new RangeError(`Word index ${wordIndex} is outside this vocabulary set.`);
+  }
+
+  const word = set.words[wordIndex];
+  const previousStatus =
+    direction === 0 ? word.firstToSecondStatus : word.secondToFirstStatus;
+  const status = getNextLearningStatus(previousStatus, known);
+  if (previousStatus === 0 && status === 5) {
+    word.excluded = true;
+  }
+  if (direction === 0) {
+    word.firstToSecondStatus = status;
+  } else {
+    word.secondToFirstStatus = status;
   }
 
   await writeVocabularySet(set);
-  return set;
+  return word;
 }
 
 export async function resetVocabularyProgress(id: string): Promise<VocabularySet | null> {
@@ -116,7 +135,7 @@ export async function updateVocabularyWord(
   wordIndex: number,
   field: "first" | "second",
   value: string,
-): Promise<VocabularySet | null> {
+): Promise<VocabularyWord | null> {
   const set = await getVocabularySet(id);
   if (!set) return null;
   if (!Number.isSafeInteger(wordIndex) || wordIndex < 0 || wordIndex >= set.words.length) {
@@ -124,7 +143,7 @@ export async function updateVocabularyWord(
   }
   set.words[wordIndex][field] = value;
   await writeVocabularySet(set);
-  return set;
+  return set.words[wordIndex];
 }
 
 export async function deleteVocabularySet(id: string): Promise<boolean> {

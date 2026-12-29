@@ -61,16 +61,36 @@ describe("App", () => {
   });
 
   it("loads a set, opens it, and starts a learning session", async () => {
-    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
       if (String(input) === "/api/sets") {
         return new Response(JSON.stringify([savedSetSummary]), {
           headers: { "Content-Type": "application/json" },
         });
       }
       if (String(input) === `/api/sets/${savedSet.id}`) {
-        return new Response(JSON.stringify(savedSet), {
+        return new Response(JSON.stringify({
+          ...savedSet,
+          wordCount: savedSet.words.length,
+          sampleWords: savedSet.words.slice(0, 5),
+          firstToSecondStats: savedSetSummary.firstToSecondStats,
+          secondToFirstStats: savedSetSummary.secondToFirstStats,
+          excludedCount: savedSetSummary.excludedCount,
+          wellKnownCount: savedSetSummary.wellKnownCount,
+          toLearnCount: savedSetSummary.toLearnCount,
+        }), {
           headers: { "Content-Type": "application/json" },
         });
+      }
+      if (
+        String(input) === `/api/sets/${savedSet.id}/study-series` &&
+        init?.method === "POST"
+      ) {
+        return new Response(
+          JSON.stringify({
+            words: [{ index: 0, word: savedSet.words[0] }],
+          }),
+          { headers: { "Content-Type": "application/json" } },
+        );
       }
       throw new Error(`Unexpected request: ${String(input)}`);
     });

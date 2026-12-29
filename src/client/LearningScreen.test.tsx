@@ -40,7 +40,7 @@ describe("LearningScreen", () => {
             index === wordIndex ? { ...word, [field]: value } : word,
           ),
         };
-        return updatedSet;
+        return updatedSet.words[wordIndex];
       },
     );
 
@@ -51,7 +51,7 @@ describe("LearningScreen", () => {
         queue={queue}
         onWordRated={onWordRated}
         onWordEdited={onWordEdited}
-        onNewSeries={() => []}
+        onNewSeries={async () => []}
         onFinish={vi.fn()}
         isDarkTheme={false}
         onToggleTheme={vi.fn()}
@@ -85,7 +85,7 @@ describe("LearningScreen", () => {
     expect(onWordRated).toHaveBeenCalledWith({
       wordIndex: 0,
       direction: 0,
-      status: 5,
+      known: true,
     });
   });
 });

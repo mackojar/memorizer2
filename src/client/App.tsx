@@ -2,15 +2,11 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type {
   LearningDirection,
   VocabularySet,
+  VocabularySetDetails,
   VocabularySetSummary,
+  VocabularyWord,
 } from "../shared/types";
-import {
-  createStudyQueue,
-  getVocabularyStats,
-  getWordLearningStatus,
-  getWordSelectionWeight,
-  type StudyQueueItem,
-} from "../shared/study";
+import { getVocabularyStats, type StudyQueueItem } from "../shared/study";
 import packageJson from "../../package.json";
 import { LearningScreen, type ProgressUpdate } from "./LearningScreen";
 import { LanguageCombobox } from "./LanguageCombobox";
@@ -20,16 +16,6 @@ interface ActiveStudySession {
   set: VocabularySet;
   direction: LearningDirection;
   queue: StudyQueueItem<VocabularySet["words"][number]>[];
-}
-
-function createLearningQueue(set: VocabularySet, direction: LearningDirection) {
-  return createStudyQueue(
-    set.words,
-    10,
-    Math.random,
-    (word) =>
-      word.excluded ? 0 : getWordSelectionWeight(getWordLearningStatus(word, direction)),
-  );
 }
 
 export function App() {
@@ -45,7 +31,7 @@ export function App() {
   const [secondLanguage, setSecondLanguage] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [sets, setSets] = useState<VocabularySetSummary[]>([]);
-  const [selectedSet, setSelectedSet] = useState<VocabularySet | null>(null);
+  const [selectedSet, setSelectedSet] = useState<VocabularySetDetails | null>(null);
   const [studyDirection, setStudyDirection] = useState<LearningDirection>(0);
   const [studySession, setStudySession] = useState<ActiveStudySession | null>(null);
   const [error, setError] = useState("");
@@ -111,13 +97,14 @@ export function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, firstLanguage, secondLanguage, csv }),
       });
-      const result = (await response.json()) as VocabularySet | { error: string };
+      const result = (await response.json()) as
+        | { id: string; wordCount: number }
+        | { error: string };
       if (!response.ok) {
         throw new Error("error" in result ? result.error : "Could not save this set.");
       }
 
-      const savedSet = result as VocabularySet;
-      setSelectedSet(savedSet);
+      setSelectedSet(null);
       await loadSets();
       setName("");
       setFirstLanguage("");
@@ -137,31 +124,63 @@ export function App() {
     setError("");
     try {
       const response = await fetch(`/api/sets/${encodeURIComponent(id)}`);
-      const result = (await response.json()) as VocabularySet | { error: string };
+      const result = (await response.json()) as VocabularySetDetails | { error: string };
       if (!response.ok) {
         throw new Error("error" in result ? result.error : "Could not open this set.");
       }
-      setSelectedSet(result as VocabularySet);
+      setSelectedSet(result as VocabularySetDetails);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Could not open this set.");
     }
   }
 
-  function startLearning() {
+  async function startLearning() {
     if (!selectedSet) return;
-    const queue = createLearningQueue(selectedSet, studyDirection);
-    if (queue.length === 0) return;
-    setStudySession({
-      set: selectedSet,
-      direction: studyDirection,
-      queue,
+    try {
+      const queue = await getStudyQueue(selectedSet.id, studyDirection);
+      if (queue.length === 0) return;
+      setStudySession({
+        set: {
+          ...selectedSet,
+          words: selectedSet.sampleWords,
+        },
+        direction: studyDirection,
+        queue,
+      });
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Could not start learning.");
+    }
+  }
+
+  async function getStudyQueue(
+    setId: string,
+    direction: LearningDirection,
+  ): Promise<StudyQueueItem<VocabularyWord>[]> {
+    const response = await fetch(`/api/sets/${encodeURIComponent(setId)}/study-series`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ direction, limit: 10 }),
     });
+    const result = (await response.json()) as
+      | { words: StudyQueueItem<VocabularyWord>[] }
+      | { error: string };
+    if (!response.ok) {
+      throw new Error("error" in result ? result.error : "Could not create a study series.");
+    }
+    return (result as { words: StudyQueueItem<VocabularyWord>[] }).words;
   }
 
   function updateSetInView(updatedSet: VocabularySet) {
     const stats = getVocabularyStats(updatedSet.words);
     setSelectedSet((currentSet) =>
-      currentSet?.id === updatedSet.id ? updatedSet : currentSet,
+      currentSet?.id === updatedSet.id
+        ? {
+            ...updatedSet,
+            wordCount: updatedSet.words.length,
+            sampleWords: updatedSet.words.slice(0, 5),
+            ...stats,
+          }
+        : currentSet,
     );
     setStudySession((currentSession) =>
       currentSession?.set.id === updatedSet.id
@@ -183,33 +202,60 @@ export function App() {
     );
   }
 
-  function getNewStudyQueue() {
+  function updateWordInView(wordIndex: number, updatedWord: VocabularyWord) {
+    const updatedSet = selectedSet
+      ? {
+          ...selectedSet,
+          sampleWords: selectedSet.sampleWords.map((word, index) =>
+            index === wordIndex ? updatedWord : word,
+          ),
+        }
+      : null;
+    if (updatedSet) {
+      setSelectedSet(updatedSet);
+    }
+    setStudySession((currentSession) =>
+      currentSession
+        ? {
+            ...currentSession,
+            set: {
+              ...currentSession.set,
+              words: currentSession.set.words.map((word, index) =>
+                index === wordIndex ? updatedWord : word,
+              ),
+            },
+          }
+        : currentSession,
+    );
+  }
+
+  async function getNewStudyQueue() {
     if (!studySession) return [];
-    return createLearningQueue(studySession.set, studySession.direction);
+    return getStudyQueue(studySession.set.id, studySession.direction);
   }
 
   async function saveWordProgress(update: ProgressUpdate) {
     if (!studySession) throw new Error("The learning session has ended.");
     const response = await fetch(
-      `/api/sets/${encodeURIComponent(studySession.set.id)}/progress`,
+      `/api/sets/${encodeURIComponent(studySession.set.id)}/words/${update.wordIndex}/progress`,
       {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ updates: [update] }),
+        body: JSON.stringify({ direction: update.direction, known: update.known }),
       },
     );
-    const result = (await response.json()) as VocabularySet | { error: string };
+    const result = (await response.json()) as VocabularyWord | { error: string };
     if (!response.ok) {
       throw new Error("error" in result ? result.error : "Could not save your progress.");
     }
-    updateSetInView(result as VocabularySet);
+    updateWordInView(update.wordIndex, result as VocabularyWord);
   }
 
   async function saveWordEdit(
     wordIndex: number,
     field: "first" | "second",
     value: string,
-  ): Promise<VocabularySet> {
+  ): Promise<VocabularyWord> {
     if (!studySession) throw new Error("The learning session has ended.");
     const response = await fetch(
       `/api/sets/${encodeURIComponent(studySession.set.id)}/words/${wordIndex}`,
@@ -219,17 +265,18 @@ export function App() {
         body: JSON.stringify({ field, value }),
       },
     );
-    const result = (await response.json()) as VocabularySet | { error: string };
+    const result = (await response.json()) as VocabularyWord | { error: string };
     if (!response.ok) {
       throw new Error("error" in result ? result.error : "Could not save this word.");
     }
-    const updatedSet = result as VocabularySet;
-    updateSetInView(updatedSet);
-    return updatedSet;
+    const updatedWord = result as VocabularyWord;
+    updateWordInView(wordIndex, updatedWord);
+    return updatedWord;
   }
 
-  function finishLearning() {
+  async function finishLearning() {
     setStudySession(null);
+    await loadSets();
   }
 
   async function resetSelectedSetProgress() {
@@ -281,7 +328,9 @@ export function App() {
     }
   }
 
-  const selectedSetStats = selectedSet ? getVocabularyStats(selectedSet.words) : null;
+  const selectedSetStats = selectedSet
+    ? sets.find((set) => set.id === selectedSet.id) ?? null
+    : null;
 
   if (studySession) {
     return (
@@ -478,18 +527,18 @@ export function App() {
           <div className="word-preview">
             <div className="preview-heading">
               <h3>{selectedSet.name}</h3>
-              <span>{selectedSet.words.length} words</span>
+              <span>{selectedSet.wordCount} words</span>
             </div>
             <ul>
-              {selectedSet.words.slice(0, 5).map((word, index) => (
+              {selectedSet.sampleWords.map((word, index) => (
                 <li key={`${word.first}-${index}`}>
                   <span>{word.first}</span>
                   <span>{word.second}</span>
                 </li>
               ))}
             </ul>
-            {selectedSet.words.length > 5 && (
-              <p className="more-words">and {selectedSet.words.length - 5} more…</p>
+            {selectedSet.wordCount > 5 && (
+              <p className="more-words">and {selectedSet.wordCount - 5} more…</p>
             )}
             <label className="direction-picker">
               Show this language first

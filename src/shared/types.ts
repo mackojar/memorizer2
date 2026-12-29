@@ -32,6 +32,20 @@ export interface VocabularySetSummary {
   createdAt: string;
 }
 
+export interface VocabularySetDetails {
+  id: string;
+  name: string;
+  languages: [string, string];
+  wordCount: number;
+  sampleWords: VocabularyWord[];
+  firstToSecondStats: DirectionalVocabularyStats;
+  secondToFirstStats: DirectionalVocabularyStats;
+  excludedCount: number;
+  wellKnownCount: number;
+  toLearnCount: number;
+  createdAt: string;
+}
+
 export interface DirectionalVocabularyStats {
   wellKnownCount: number;
   toLearnCount: number;

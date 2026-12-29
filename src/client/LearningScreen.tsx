@@ -17,12 +17,13 @@ import { ThemeToggle } from "./ThemeToggle";
 export interface ProgressUpdate {
   wordIndex: number;
   direction: LearningDirection;
-  status: LearningStatus;
+  known: boolean;
 }
 
 interface WordAssessment {
   firstKnown: boolean | null;
   secondKnown: boolean | null;
+  known: boolean | null;
   status: LearningStatus | null;
   recognizedAnswer: string | null;
   saved: boolean;
@@ -33,6 +34,7 @@ function createWordAssessments(count: number): WordAssessment[] {
   return Array.from({ length: count }, () => ({
     firstKnown: null,
     secondKnown: null,
+    known: null,
     status: null,
     recognizedAnswer: null,
     saved: false,
@@ -49,8 +51,8 @@ interface LearningScreenProps {
     wordIndex: number,
     field: "first" | "second",
     value: string,
-  ) => Promise<VocabularySet>;
-  onNewSeries: () => StudyQueueItem<VocabularySet["words"][number]>[];
+  ) => Promise<VocabularySet["words"][number]>;
+  onNewSeries: () => Promise<StudyQueueItem<VocabularySet["words"][number]>[]>;
   onFinish: () => void;
   isDarkTheme: boolean;
   onToggleTheme: () => void;
@@ -186,13 +188,13 @@ export function LearningScreen({
 
   async function saveRating(
     queueIndex: number,
-    status: LearningStatus,
+    known: boolean,
     advanceAfterSave: boolean,
   ) {
     setError("");
     setSavingIndex(queueIndex);
     try {
-      await onWordRated({ wordIndex: studyQueue[queueIndex].index, direction, status });
+      await onWordRated({ wordIndex: studyQueue[queueIndex].index, direction, known });
       setAssessment(queueIndex, { saved: true });
       if (
         advanceAfterSave &&
@@ -219,7 +221,7 @@ export function LearningScreen({
     setError("");
     setIsSavingWord(true);
     try {
-      const updatedSet = await onWordEdited(
+      const updatedWord = await onWordEdited(
         currentItem.index,
         editingField,
         value,
@@ -227,7 +229,7 @@ export function LearningScreen({
       setStudyQueue((currentQueue) =>
         currentQueue.map((item) =>
           item.index === currentItem.index
-            ? { ...item, word: updatedSet.words[currentItem.index] }
+            ? { ...item, word: updatedWord }
             : item,
         ),
       );
@@ -248,22 +250,24 @@ export function LearningScreen({
     const status = getNextLearningStatus(currentStatus, false);
     setAssessment(currentIndex, {
       firstKnown: false,
+      known: false,
       status,
       saved: false,
       advanceAfterSave: false,
     });
-    void saveRating(currentIndex, status, false);
+    void saveRating(currentIndex, false, false);
   }
 
   function answerSecond(known: boolean) {
     const status = getNextLearningStatus(currentStatus, known);
     setAssessment(currentIndex, {
       secondKnown: known,
+      known,
       status,
       saved: false,
       advanceAfterSave: true,
     });
-    void saveRating(currentIndex, status, true);
+    void saveRating(currentIndex, known, true);
   }
 
   function cancelVoiceRecognition() {
@@ -279,12 +283,13 @@ export function LearningScreen({
     setAssessment(currentIndex, {
       firstKnown: true,
       secondKnown: knewWord,
+      known: knewWord,
       status,
       recognizedAnswer,
       saved: false,
       advanceAfterSave: false,
     });
-    void saveRating(currentIndex, status, false);
+    void saveRating(currentIndex, knewWord, false);
   }
 
   function answerWithVoice(transcript: string) {
@@ -397,8 +402,8 @@ export function LearningScreen({
 
   function retrySave(queueIndex: number) {
     const assessment = assessments[queueIndex];
-    if (assessment.status === null || assessment.saved) return;
-    void saveRating(queueIndex, assessment.status, assessment.advanceAfterSave);
+    if (assessment.status === null || assessment.known === null || assessment.saved) return;
+    void saveRating(queueIndex, assessment.known, assessment.advanceAfterSave);
   }
 
   function startNextRound() {
@@ -422,7 +427,7 @@ export function LearningScreen({
     setVoiceError("");
   }
 
-  function startNewSeries() {
+  async function startNewSeries() {
     if (savingIndex !== null || isSavingWord || editingField !== null) return;
 
     const unsavedIndex = assessments.findIndex(
@@ -434,7 +439,13 @@ export function LearningScreen({
       return;
     }
 
-    const nextQueue = onNewSeries();
+    let nextQueue: StudyQueueItem<VocabularySet["words"][number]>[];
+    try {
+      nextQueue = await onNewSeries();
+    } catch (seriesError) {
+      setError(seriesError instanceof Error ? seriesError.message : "Could not create a new series.");
+      return;
+    }
     if (nextQueue.length === 0) {
       setError("There are no words left to learn in this direction.");
       return;

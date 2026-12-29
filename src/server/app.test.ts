@@ -27,24 +27,34 @@ test("supports the saved-set API lifecycle and rejects invalid requests", async 
     csv: "house,dom\ncat,kot",
   });
   assert.equal(created.status, 201);
-  assert.equal(created.body.words.length, 2);
-  assert.equal(created.body.words[0].excluded, false);
+  assert.equal(created.body.wordCount, 2);
+  assert.deepEqual(Object.keys(created.body).sort(), ["id", "wordCount"]);
 
   const setId = created.body.id as string;
   const setResponse = await request(app).get(`/api/sets/${setId}`);
   assert.equal(setResponse.status, 200);
   assert.equal(setResponse.body.name, "Basics");
+  assert.equal(setResponse.body.wordCount, 2);
+  assert.equal(setResponse.body.sampleWords.length, 2);
+
+  const studySeries = await request(app)
+    .post(`/api/sets/${setId}/study-series`)
+    .send({ direction: 0, limit: 10 });
+  assert.equal(studySeries.status, 200);
+  assert.equal(studySeries.body.words.length, 2);
+  assert.equal(studySeries.body.words[0].word.firstToSecondStatus, 0);
 
   const invalidProgress = await request(app)
-    .put(`/api/sets/${setId}/progress`)
-    .send({ updates: [{ wordIndex: 8, direction: 0, status: 2 }] });
+    .put(`/api/sets/${setId}/words/8/progress`)
+    .send({ direction: 0, known: true });
   assert.equal(invalidProgress.status, 400);
 
   const updatedProgress = await request(app)
-    .put(`/api/sets/${setId}/progress`)
-    .send({ updates: [{ wordIndex: 0, direction: 0, status: 5 }] });
+    .put(`/api/sets/${setId}/words/0/progress`)
+    .send({ direction: 0, known: true });
   assert.equal(updatedProgress.status, 200);
-  assert.equal(updatedProgress.body.words[0].excluded, true);
+  assert.equal(updatedProgress.body.excluded, true);
+  assert.equal(updatedProgress.body.firstToSecondStatus, 5);
 
   const summary = await request(app).get("/api/sets");
   assert.equal(summary.status, 200);
@@ -60,13 +70,13 @@ test("supports the saved-set API lifecycle and rejects invalid requests", async 
     .put(`/api/sets/${setId}/words/0`)
     .send({ field: "first", value: "home" });
   assert.equal(editedFirstWord.status, 200);
-  assert.equal(editedFirstWord.body.words[0].first, "home");
+  assert.equal(editedFirstWord.body.first, "home");
 
   const editedSecondWord = await request(app)
     .put(`/api/sets/${setId}/words/0`)
     .send({ field: "second", value: "mieszkanie" });
   assert.equal(editedSecondWord.status, 200);
-  assert.equal(editedSecondWord.body.words[0].second, "mieszkanie");
+  assert.equal(editedSecondWord.body.second, "mieszkanie");
 
   const reset = await request(app).post(`/api/sets/${setId}/progress/reset`);
   assert.equal(reset.status, 200);
